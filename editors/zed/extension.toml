@@ -11,7 +11,7 @@ repository = "https://github.com/phonologus/icon95"
 # grammar is the current one).
 [grammars.icon95]
 repository = "https://github.com/phonologus/icon95"
-rev = "71978944788822d0d397d70d7123739dadad46ed"
+rev = "8cd415dc673c249bfcdbdaca7d44acb5a70bfea5"
 path = "editors/tree-sitter-icon95"
 
 [language_servers.icon95]
