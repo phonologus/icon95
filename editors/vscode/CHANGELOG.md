@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.1
+
+No change to the extension. With icon95 v1.0.1, whose runtime drops
+the inert code it kept from Gcon (usets, ksets, steps, graphemes and
+terminal widths) and the Unicode Character Database it needed; Icon
+programs run as before.
+
 ## 1.0.0
 
 First release, with icon95 v1.0.0: Icon 9.5 exactly, as Gcon's pure
