@@ -54,5 +54,6 @@ see:
   the programs Arizona builds into its `bin` (`colrbook`, `colrpick`,
   `fontpick`, `palette`, `vib`, `wevents`, `xgamma`, all built into the
   root's `bin`) and the C functions (`link cfunc`, as
-  `lib/libcfunc.so`). The rest of the IPL is in
+  `lib/libcfunc.so`). vib builds its prototypes with `icon95 build`, as
+  there is no icont. The rest of the IPL is in
   [Arizona's repository](https://github.com/gtownsend/icon).

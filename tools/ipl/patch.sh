@@ -16,6 +16,11 @@
 #
 #   gincl/keysyms.icn  defines _X_KEYSYMS and names the keys under it
 #   gprocs/vtext.icn   tests _X_KEYSYMS for the keypad keys
+#
+# And vib builds its prototypes with icon95 build, not icont, which an
+# icon95 installation lacks:
+#
+#   gpacks/vib/vibdefn.icn  BUILDPROTO runs icon95 build
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 ipl=$(cd "$here/../../lib/ipl" && pwd)
@@ -68,6 +73,13 @@ $ifndef _X_KEYSYMS
 EOF
 change gprocs/vtext.icn '$ifndef _X_WINDOW_SYSTEM' "$tmp" \
 	"keypad keys under _X_KEYSYMS"
+
+cat >"$tmp" <<'EOF'
+# icon95: prototypes are built by icon95 build (tools/ipl/patch.sh)
+      $define BUILDPROTO ("icon95 build -o " || PROTOEXE || " " || PROTOFILE)
+EOF
+change gpacks/vib/vibdefn.icn '      $define BUILDPROTO ("icont -s -o" || PROTOEXE || " " || PROTOFILE)' "$tmp" \
+	"vib's prototypes built by icon95 build"
 
 # Record the changed files in UPSTREAM (below the upstream hashes).
 up=$ipl/UPSTREAM

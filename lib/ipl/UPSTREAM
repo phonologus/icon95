@@ -446,3 +446,4 @@ sha256 c9c350c9881f6266e68b52c65211402d5f22e6a18f7e2a87cd07108f99003c76  cfuncs/
 sha256 e2f731a405a617fdaa0d3d911a51125e6b88bee67503934211ce56a1ecca5ad7  cfuncs/tconnect.c
 patched gincl/keysyms.icn
 patched gprocs/vtext.icn
+patched gpacks/vib/vibdefn.icn
