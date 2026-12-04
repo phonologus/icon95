@@ -15,7 +15,7 @@
     }
   ],
   "metadata": {
-    "version": "1.0.0",
+    "version": "1.0.1",
     "license": "MIT",
     "description": "Icon grammar for tree-sitter, as icon95 reads Icon",
     "links": {
