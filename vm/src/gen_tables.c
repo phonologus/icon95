@@ -1,6 +1,6 @@
 /* The names of icon95's operations, built-ins and keywords. Generated once
  * from Gcon's Go reference (Gcon's tag go-reference, at Gcon 0ab5422); maintained
- * by hand since. The Unicode table is in unicode.c. */
+ * by hand since. */
 
 #include "icon95-vm.h"
 

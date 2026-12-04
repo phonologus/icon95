@@ -34,7 +34,6 @@ static const struct {
 	{120, "two csets or two sets expected"}, {121, "function not supported"},
 	{122, "set or table expected"}, {123, "invalid type"}, {124, "table expected"},
 	{125, "list, record, or set expected"}, {126, "list or record expected"},
-	{127, "uset expected"}, {128, "cset and uset mixed"}, /* icon95 */
 	{131, "external expected"}, {132, "incorrect external type"},
 	{133, "invalid external value"}, {134, "malformed external value"},
 	{140, "window expected"}, {141, "program terminated by window manager"},
@@ -42,9 +41,6 @@ static const struct {
 	{144, "window system error"}, {145, "bad window attribute"},
 	{146, "incorrect number of arguments to drawing function"},
 	{147, "window attribute cannot be read or written as requested"},
-	{156, "step expected"}, /* icon95: `with` */
-	{157, "kset expected under this step"}, /* icon95: a cset or uset test under &graphemes or a user's step */
-	{158, "kset expected"}, /* icon95: a kset with another kind of value */
 	{201, "division by zero"}, {202, "remaindering by zero"}, {203, "integer overflow"},
 	{204, "real overflow, underflow, or division by zero"}, {205, "invalid value"},
 	{206, "negative first argument to real exponentiation"}, {207, "invalid field name"},
@@ -53,7 +49,6 @@ static const struct {
 	{211, "by value equal to zero"}, {212, "attempt to read file not open for reading"},
 	{213, "attempt to write file not open for writing"}, {214, "input/output error"},
 	{215, "attempt to refresh &main"}, {216, "external function not found"},
-	{220, "position not on a boundary"}, /* icon95: a step's */
 	{300, "interrupted"}, {301, "evaluation stack overflow"}, {302, "memory violation"},
 	{303, "inadequate space for evaluation stack"}, {304, "inadequate space in qualifier list"},
 	{305, "inadequate space for static allocation"}, {306, "inadequate space in string region"},
@@ -501,7 +496,6 @@ static bool operint(Frame *f, Instr *in, Builtin *b) {
 			case KSet: v = intval(((Set *)x.w.p)->m.live); break;
 			case KRecord: v = intval(((Record *)x.w.p)->t->nfields); break;
 			case KCset: v = intval(cset_size(x.w.p)); break;
-			case KUset: v = intval(uset_size(x.w.p)); break;
 			default: return false;
 			}
 			ok = true;
@@ -669,19 +663,6 @@ static char *fromstr(Frame *f) {
 
 /* ---- The loop ---- */
 
-/* SETSTEP sets the step of an operator or call: its `with`'s hidden local
- * (compile.c, F_WITH), or &null, bytes (step.c), written only when it
- * changes (most instructions have none). An integer operator's fast
- * path, taken only without a step (it sizes strings by bytes), runs
- * before it. */
-#define SETSTEP(f, in) \
-	do { \
-		if ((in)->step.kind) \
-			vm.step = (f)->locals[(in)->step.index]; \
-		else if (!ISNULL(vm.step)) \
-			vm.step = NULLV; \
-	} while (0)
-
 /* Dispatch: computed goto where the compiler has it (GCC, Clang), each
  * handler jumping straight to the next; else a switch. NEXT is the safe
  * point: a collection runs there, when one is due. */
@@ -703,7 +684,6 @@ static char *fromstr(Frame *f) {
 #define NEXT continue
 #endif
 
-static Frame *unfill(Frame *f, Value v);
 
 static void loop(Frame *f) {
 	vm.cur = f;
@@ -777,8 +757,7 @@ static void loop(Frame *f) {
 			NEXT;
 		}
 		CASE(OpScanEnter)
-			scanenter(deref(get(f, in->x)), &f->temps[in->dst.index],
-				  in->step.kind ? f->locals[in->step.index] : NULLV);
+			scanenter(deref(get(f, in->x)), &f->temps[in->dst.index]);
 			f->pc = in->l1;
 			NEXT;
 		CASE(OpScanSwap)
@@ -797,9 +776,8 @@ static void loop(Frame *f) {
 			NEXT;
 		CASE(OpOper) {
 			Builtin *b = in->fnp;
-			if (b->intop != IntNone && !in->step.kind && operint(f, in, b))
+			if (b->intop != IntNone && operint(f, in, b))
 				NEXT;
-			SETSTEP(f, in);
 			Value *args = scratchargs(f, in->args, in->nargs, 0);
 			if (b->reffirst)
 				args[0] = ref(f, in->args[0]);
@@ -812,7 +790,6 @@ static void loop(Frame *f) {
 			NEXT;
 		}
 		CASE(OpCall) {
-			SETSTEP(f, in);
 			Value fv = deref(get(f, in->x));
 			int n = in->nargs;
 			/* The common call, of a plain builtin (see setplain): what
@@ -1003,10 +980,6 @@ static void loop(Frame *f) {
 		}
 		CASE(OpReturn) {
 			Value v = retderef(f, ref(f, in->x));
-			if (__builtin_expect(f->proc == vm.fillproc, 0)) { /* boundaries filled: run the asker again */
-				f = unfill(f, v);
-				NEXT;
-			}
 			vm.level--;
 			if (tracing()) {
 				Buf b = {0};
@@ -1034,10 +1007,6 @@ static void loop(Frame *f) {
 			NEXT;
 		}
 		CASE(OpFail) {
-			if (__builtin_expect(f->proc == vm.fillproc, 0)) {
-				f = unfill(f, NONE);
-				NEXT;
-			}
 			vm.level--;
 			if (tracing()) {
 				Buf b = {0};
@@ -1118,45 +1087,12 @@ static void loop(Frame *f) {
 	}
 }
 
-/* fillframe is a frame of icon95._stepfill(p, s) (step.c, step_bounds:
- * a built-in under a user's step p wants s's boundaries), called by the
- * frame whose instruction asked: once it returns, that instruction runs
- * again (OpReturn). */
-static Frame *fillframe(void) {
-	Frame *c = vm.cur, *nf = allocframe(vm.fillproc);
-	nf->locals[0] = vm.needstep;
-	nf->locals[1] = vm.needstr;
-	vm.needstep = vm.needstr = NULLV;
-	deepen(nf, c);
-	vm.level++;
-	nf->caller = c;
-	vm.cur = nf;
-	return nf;
-}
-
-/* unfill leaves the fill frame f, which returned v (NONE if it failed),
- * for its caller, installing the boundaries; the caller's instruction
- * runs again, or raises error 205 for the step (step_install). */
-static Frame *unfill(Frame *f, Value v) {
-	Frame *c = f->caller;
-	Value step = f->locals[0], s = f->locals[1];
-	vm.level--;
-	recycle(f, NONE);
-	vm.cur = c;
-	step_install(step, s, VKIND(v) == KNone ? NULLV : v);
-	return c;
-}
-
 static void run(Frame *f) {
 	for (;;) {
 		int why = setjmp(vm.jmp);
 		if (why == 0) {
 			loop(f);
 			return;
-		}
-		if (why == 2) { /* boundaries to fill, in icon95 */
-			f = fillframe();
-			continue;
 		}
 		if (!convert())
 			report();
@@ -1266,8 +1202,6 @@ void link_program(Program *p) {
 int run_program(Program *p, const char *progname, int argc, char **argv) {
 	vm.subject = textc("");
 	vm.pos = 1;
-	vm.scanstep = NULLV;
-	vm.step = NULLV;
 	vm.progname = textc(progname);
 	vm.eventcode = vm.eventsource = vm.eventvalue = NULLV;
 	vm.errval = NULLV;

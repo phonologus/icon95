@@ -25,7 +25,7 @@ the SDL backend; it stops if upstream has changed a line it replaces).
 | `vm/` | icon95-vm, the runtime ([vm/README.md](vm/README.md)) |
 | `graphics/` | icon95-graphics, the display server |
 | `lib/ipl` | the Icon Program Library's source (public domain), searched after `IPATH`/`LPATH` |
-| `deps/` | vendored data, pinned in `deps/deps.lock`: the Unicode Character Database (`deps/unicode`); only `deps/update.sh` downloads (below, "Unicode") |
+| `deps/` | vendored data, pinned in `deps/deps.lock`: stb (`deps/stb`) and the fixed fonts (`deps/fixed`); only `deps/update.sh` downloads |
 | `tools/icontok` | C driver exposing icont's token stream and parse trees |
 | `tools/iconx` | builds the reference icont and iconx; generates expected test output |
 | `tools/release.sh` | makes a release: the versioned files, the grammar, Zed's pin, the tag (below, "Releases") |
@@ -264,22 +264,6 @@ Not in `icon95 help environment`, which is for users:
 | `ICON95`, `ICON95SRC` | the test drivers | the icon95 to test, or the checkout to build it from |
 | `LSPCOMPLETE=n` | `src/tests/lspsession.c` | completion at every nth position only |
 | `VSCODE_TEST_VERSION`, `VSCODE_TEST_CACHE` | `editors/vscode` tests | the VS Code to test with, and where it is cached |
-
-## Unicode
-
-icon95-vm uses the Unicode Character Database for its table of
-printable characters (`vm/src/unicode.c`), generated from the files
-vendored in `deps/unicode`, whose version and SHA-256s `deps/deps.lock`
-records. To move to another version:
-
-```sh
-deps/update.sh unicode            # the latest
-deps/update.sh unicode 17.0.0     # or a version
-./build.sh
-```
-
-`update.sh` fetches the files, rewrites the lock and regenerates
-`vm/src/unicode.c`; commit `deps/` and it together, after the tests.
 
 ## Releases
 

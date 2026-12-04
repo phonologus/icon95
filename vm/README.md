@@ -111,10 +111,6 @@ a default with `-no NAME` (`tests/benchlib.sh`, which they share).
 
 `src/gen_tables.c` holds the names of icon95's operations and built-ins;
 it was generated from Gcon's Go reference and is maintained by hand.
-`src/unicode.c`, which characters are printable (for images), is
-generated from the Unicode Character Database by `tools/mkunicode.sh
-VERSION` (with `tools/mkunicode.c`), run when moving to a new Unicode
-version.
 
 ## Licence
 

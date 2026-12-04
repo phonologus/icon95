@@ -24,13 +24,3 @@ stb/stb_image.h          6b5799bae8a1fe3792691ef4b72ae26434c3e799 dfc2aadda6295f
 stb/stb_image_write.h    6b5799bae8a1fe3792691ef4b72ae26434c3e799 5d89edc8bffd848f3e138b2a1dbec67aadbed591894bde16ade7c83dc233af9b https://raw.githubusercontent.com/nothings/stb/@V@/stb_image_write.h
 stb/stb_truetype.h       6b5799bae8a1fe3792691ef4b72ae26434c3e799 428cfe93520f2aed5e413a220b0db5bba5b17e2ebe5a64e4a8efa9eeeb67ec5f https://raw.githubusercontent.com/nothings/stb/@V@/stb_truetype.h
 stb/LICENSE              6b5799bae8a1fe3792691ef4b72ae26434c3e799 eb36e45c704dd0b59730115523e089b051852625b4db0a6fe76c991900af20e7 https://raw.githubusercontent.com/nothings/stb/@V@/LICENSE
-unicode/UnicodeData.txt  17.0.0   2e1efc1dcb59c575eedf5ccae60f95229f706ee6d031835247d843c11d96470c https://www.unicode.org/Public/@V@/ucd/UnicodeData.txt
-unicode/Scripts.txt      17.0.0   9f5e50d3abaee7d6ce09480f325c706f485ae3240912527e651954d2d6b035bf https://www.unicode.org/Public/@V@/ucd/Scripts.txt
-unicode/GraphemeBreakProperty.txt 17.0.0   d6b51d1d2ae5c33b451b7ed994b48f1f4dc62b2272a5831e7fd418514a6bae89 https://www.unicode.org/Public/@V@/ucd/auxiliary/GraphemeBreakProperty.txt
-unicode/GraphemeBreakTest.txt 17.0.0   e2d134d2c52919bace503ebb6a551c1855fe1a1faec18478c78fff254a1793ec https://www.unicode.org/Public/@V@/ucd/auxiliary/GraphemeBreakTest.txt
-unicode/emoji-data.txt   17.0.0   2cb2bb9455cda83e8481541ecf5b6dfda66a3bb89efa3fa7c5297eccf607b72b https://www.unicode.org/Public/@V@/ucd/emoji/emoji-data.txt
-unicode/DerivedCoreProperties.txt 17.0.0   24c7fed1195c482faaefd5c1e7eb821c5ee1fb6de07ecdbaa64b56a99da22c08 https://www.unicode.org/Public/@V@/ucd/DerivedCoreProperties.txt
-unicode/EastAsianWidth.txt 17.0.0   ea7ce50f3444a050333448dffef1cadd9325af55cbb764b4a2280faf52170a33 https://www.unicode.org/Public/@V@/ucd/EastAsianWidth.txt
-unicode/CompositionExclusions.txt 17.0.0   2f239196ef3b5b61db5cc476e9bd80f534d15aa1b74e1be1dea5d042a344c85f https://www.unicode.org/Public/@V@/ucd/CompositionExclusions.txt
-unicode/NormalizationTest.txt 17.0.0   5019ffd530751a741900c849c0e010332f142a3612234639bd200b82138a87db https://www.unicode.org/Public/@V@/ucd/NormalizationTest.txt
-unicode/LICENSE          17.0.0   e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96 https://www.unicode.org/license.txt

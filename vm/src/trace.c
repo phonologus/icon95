@@ -50,12 +50,6 @@ void image(Buf *b, Value v) {
 	case KCset:
 		imagecset(b, v.w.p);
 		return;
-	case KUset:
-		imageuset(b, v.w.p);
-		return;
-	case KKset:
-		imagekset(b, v.w.p);
-		return;
 	case KReal:
 		rtos(b, v.w.r);
 		return;
@@ -171,38 +165,6 @@ void outimage(Buf *b, Value v, int noimage) {
 		quote(&q, all.s, StringLimit, '\'');
 		bufadd(b, q.b, q.n - 1);
 		bufputs(b, "...'");
-		return;
-	}
-	case KUset: {
-		Uset *c = v.w.p;
-		if (uset_isuniv(c) || uset_size(c) <= StringLimit) {
-			imageuset(b, c);
-			return;
-		}
-		/* The first StringLimit members. */
-		Buf m = {0};
-		UsetIter it = {0};
-		String s;
-		for (int k = 0; k < StringLimit && uset_next(c, &it, &s); k++)
-			bufadd(&m, s.s, (size_t)s.n);
-		Buf q = {0};
-		quoteuset(&q, m.b, m.n, false, '\'');
-		bufputc(b, '$');
-		bufadd(b, q.b, q.n - 1);
-		bufputs(b, "...'");
-		free(m.b);
-		free(q.b);
-		return;
-	}
-	case KKset: { /* its image, cut short after 4 * StringLimit bytes */
-		Buf m = {0};
-		imagekset(&m, v.w.p);
-		if (m.n > 4 * StringLimit) {
-			bufadd(b, m.b, 4 * StringLimit);
-			bufputs(b, "...");
-		} else
-			bufadd(b, m.b, m.n);
-		free(m.b);
 		return;
 	}
 	case KList: {
@@ -399,7 +361,7 @@ static void converted(Buf *b, const char *op, Value x) {
 		if (ok)
 			c = strval(s);
 	} else if (!strcmp(op, "++") || !strcmp(op, "--") || !strcmp(op, "**")) {
-		if (VKIND(x) != KSet && VKIND(x) != KUset) {
+		if (VKIND(x) != KSet) {
 			Cset *cs;
 			ok = cvcset(x, &cs);
 			if (ok)
@@ -434,10 +396,6 @@ static void operator(Buf *b, Frame *f, Builtin *bt, Operand *ops, int n) {
 		val(b, f, ops[0]);
 	} else if (!strcmp(name, "[...]")) {
 		bufputs(b, "[ ... ]");
-	} else if (!strcmp(name, "with") && n == 1) { /* icon95's `with` step do ...: its step */
-		bufputs(b, "{with ");
-		val(b, f, ops[0]);
-		bufputs(b, " do ...}");
 	} else if (name[0] == '&') {
 		bufputs(b, "bad keyword reference");
 	} else if (name[0] == '.' && name[1] && n == 1) {
@@ -514,16 +472,6 @@ static void offending(Buf *b, Frame *f, int pc) {
 		val(b, f, in->x);
 		bufputs(b, " ? ..}");
 		return;
-	case OpScanSwap: { /* only a `with`'s fails (error 220): the step it gives the scan */
-		Value ev = f->temps[in->x.index];
-		if (VKIND(ev) == KScanEnv && ((ScanEnv *)ev.w.p)->steponly) {
-			bufputs(b, "{with ");
-			outimage(b, ((ScanEnv *)ev.w.p)->step, 0);
-			bufputs(b, " do ..}");
-			return;
-		}
-		break;
-	}
 	case OpResume:
 		if (pc > 0 && f->proc->code[pc - 1].op == OpCall && f->proc->code[pc - 1].h == in->h) {
 			offending(b, f, pc - 1);

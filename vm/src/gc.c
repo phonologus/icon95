@@ -337,11 +337,8 @@ static void markomap(OMap *m) {
 	markptr(m->index);
 }
 
-/* markset marks a cset or a uset, whose str fields are at the same
- * offset (icon95-vm.h): one case in markvalue for both, which keeps that
- * switch as small as before usets (a case of its own cost 4% on a
- * program of records and lists). A heap uset's ranges are traced by
- * T_USET. */
+/* markset marks a cset: a constant's is not in the heap, but its
+ * string cache is. */
 static void markset(void *c) {
 	if (!markptr(c)) /* a constant's: not in the heap, but its cache is */
 		markptr(*(void **)((char *)c + offsetof(Cset, str))); /* the void * field itself */
@@ -353,12 +350,11 @@ void markvalue(Value v) {
 		markptr(v.w.s);
 		break;
 	case KCset:
-	case KUset:
 		markset(v.w.p);
 		break;
 	case KBig: case KList: case KTable: case KSet: case KRecord: case KCoexp:
 	case KFile: case KRef: case KListElem: case KField: case KSubstr: case KVar:
-	case KFrame: case KGen: case KScanEnv: case KExternal: case KKset:
+	case KFrame: case KGen: case KScanEnv: case KExternal:
 		markptr(v.w.p);
 		break;
 	}
@@ -404,7 +400,6 @@ static void trace(Work w) {
 	}
 	case T_SCANENV:
 		markptr(((ScanEnv *)w.p)->subject.s);
-		markvalue(((ScanEnv *)w.p)->step);
 		break;
 	case T_GEN: {
 		Gen *g = (Gen *)w.p;
@@ -430,13 +425,6 @@ static void trace(Work w) {
 	}
 	case T_CSET:
 		markptr(((Cset *)w.p)->str);
-		break;
-	case T_USET:
-		markptr(((Uset *)w.p)->ranges);
-		markptr(((Uset *)w.p)->str);
-		break;
-	case T_KSET:
-		markptr(((Kset *)w.p)->e);
 		break;
 	case T_STRHDR:
 		markptr(((String *)w.p)->s);
@@ -519,7 +507,6 @@ void gc_collect(void) {
 	size_t before = allocated;
 	frames_forget(); /* recycled frames are garbage: let the sweep have them */
 	concat_forget();
-	step_forget(); /* boundary arrays: their strings may be freed */
 	/* The roots. */
 	Program *p = vm.prog;
 	markvalues(vm.globals, (size_t)p->nglobals);
@@ -528,11 +515,6 @@ void gc_collect(void) {
 	markptr(vm.co);
 	markptr(vm.main);
 	markptr(vm.subject.s);
-	markvalue(vm.scanstep);
-	markvalue(vm.step);
-	markvalue(vm.needstep);
-	markvalue(vm.needstr);
-	step_mark();
 	markptr(vm.progname.s);
 	if (vm.scratch)
 		markvalues(vm.scratch, (size_t)vm.nscratch);

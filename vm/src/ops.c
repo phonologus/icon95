@@ -74,14 +74,7 @@ FN(o_index) {
 	if (!cvstr(x, &s))
 		runerrv(114, x);
 	int64_t i, w = 1;
-	int k = VKIND(x) == KCset ? StepBytes : curstep(); /* a cset's members are bytes */
-	if (k != StepBytes) { /* the i-th element, under a `with`'s step (step.c) */
-		Bounds bd = step_bounds(s, k);
-		int64_t e;
-		if (!cvpos(mustint(a[1]), bd.n, &e) || e > bd.n)
-			return false;
-		i = bd.off[e - 1] + 1, w = bd.off[e] - bd.off[e - 1];
-	} else if (!cvpos(mustint(a[1]), s.n, &i) || i > s.n)
+	if (!cvpos(mustint(a[1]), s.n, &i) || i > s.n)
 		return false;
 	if (strvar(r))
 		*out = newsubstr(r, i, w);
@@ -147,16 +140,12 @@ FN(o_section) {
 	int64_t len;
 	String s;
 	bool islist = VKIND(x) == KList;
-	int k = StepBytes;
-	Bounds bd = {0};
 	if (islist)
 		len = ((List *)x.w.p)->n;
 	else {
 		if (!cvstr(x, &s))
 			runerrv(110, x);
 		len = s.n;
-		if (VKIND(x) != KCset && (k = curstep()) != StepBytes) /* elements, under a `with`'s step */
-			bd = step_bounds(s, k), len = bd.n;
 	}
 	int64_t i, j;
 	bool ok1 = cvpos(mustint(a[1]), len, &i);
@@ -168,8 +157,6 @@ FN(o_section) {
 		i = j;
 		j = t;
 	}
-	if (k != StepBytes) /* positions in bytes */
-		i = bd.off[i - 1] + 1, j = bd.off[j - 1] + 1;
 	if (islist) {
 		List *l = x.w.p, *c = newlist(j - i);
 		memcpy(c->e, list_at(l, i - 1), (size_t)(j - i) * sizeof(Value));
@@ -219,14 +206,7 @@ typedef struct IdxGen {
 	void *p;
 	Value v;
 	int64_t i;
-	int step; /* a string's: the step it was made under (step.c) */
 } IdxGen;
-
-/* elemwidth is the width of the element of s at byte offset i under step
- * k: a generator walks, keeping no boundary array across resumptions. */
-static int64_t elemwidth(String s, int64_t i, int k) {
-	return k == StepBytes ? 1 : step_width(s, i, k);
-}
 
 static bool listnext(Gen *gg, Value *out) {
 	IdxGen *g = (IdxGen *)gg;
@@ -251,9 +231,8 @@ static bool strnext(Gen *gg, Value *out) {
 	String s = vstr(g->v);
 	if (g->i >= s.n)
 		return false;
-	int64_t w = elemwidth(s, g->i, g->step);
-	*out = strval(slice(s, g->i + 1, g->i + 1 + w));
-	g->i += w;
+	*out = strval(slice(s, g->i + 1, g->i + 2));
+	g->i++;
 	return true;
 }
 
@@ -263,16 +242,6 @@ static bool strvarnext(Gen *gg, Value *out) {
 	if (VKIND(d) != KString)
 		runerrv(103, d);
 	String s = vstr(d);
-	if (g->step != StepBytes) {
-		/* the i-th element of the variable's value now, as 9.5 takes
-		 * its i-th byte: the value may have been assigned to */
-		Bounds bd = step_bounds(s, g->step);
-		if (g->i >= bd.n)
-			return false;
-		*out = newsubstr(g->v, bd.off[g->i] + 1, bd.off[g->i + 1] - bd.off[g->i]);
-		g->i++;
-		return true;
-	}
 	if (g->i >= s.n)
 		return false;
 	g->i++;
@@ -301,46 +270,8 @@ static Gen *idxgen(bool (*next)(Gen *, Value *), void *p, Value v) {
 	g->g.mark = idxmark;
 	g->p = p;
 	g->v = v;
-	g->step = curstep();
 	return &g->g;
 }
-
-/* !u generates a uset's members, in canonical order. */
-typedef struct UsetGen {
-	Gen g;
-	Uset *u;
-	UsetIter it;
-} UsetGen;
-
-static bool usetnext(Gen *gg, Value *out) {
-	UsetGen *g = (UsetGen *)gg;
-	String s;
-	if (!uset_next(g->u, &g->it, &s))
-		return false;
-	*out = strval(s);
-	return true;
-}
-
-static void usetmark(Gen *gg) { markvalue(ptrval(KUset, ((UsetGen *)gg)->u)); }
-
-/* !k generates a finite kset's members, in byte order; an infinite
- * one is error 116, as Icon's ! of a value with no members to list. */
-typedef struct KsetGen {
-	Gen g;
-	Kset *k;
-	KsetIter it;
-} KsetGen;
-
-static bool ksetnext(Gen *gg, Value *out) {
-	KsetGen *g = (KsetGen *)gg;
-	String s;
-	if (!kset_next(g->k, &g->it, &s))
-		return false;
-	*out = strval(s);
-	return true;
-}
-
-static void ksetmark(Gen *gg) { markvalue(ptrval(KKset, ((KsetGen *)gg)->k)); }
 
 GENFN(o_bang) {
 	(void)b;
@@ -354,30 +285,11 @@ GENFN(o_bang) {
 	case KFile: return idxgen(linenext, x.w.p, NONE);
 	case KTable: return omapgen(&((Table *)x.w.p)->m, x.w.p, 0);
 	case KSet: return omapgen(&((Set *)x.w.p)->m, NULL, 1);
-	case KUset: {
-		UsetGen *g = gcnew(sizeof *g, T_GEN);
-		g->g.next = usetnext;
-		g->g.mark = usetmark;
-		g->u = x.w.p;
-		return &g->g;
-	}
-	case KKset: {
-		if (kset_size(x.w.p) < 0)
-			runerrv(116, x);
-		KsetGen *g = gcnew(sizeof *g, T_GEN);
-		g->g.next = ksetnext;
-		g->g.mark = ksetmark;
-		g->k = x.w.p;
-		return &g->g;
-	}
 	}
 	String s;
 	if (!cvstr(x, &s))
 		runerrv(116, x);
-	Gen *g = idxgen(strnext, NULL, strval(s));
-	if (VKIND(x) == KCset) /* a cset's members are bytes, whatever the step */
-		((IdxGen *)g)->step = StepBytes;
-	return g;
+	return idxgen(strnext, NULL, strval(s));
 }
 
 /* ---- ?x and &random, as iconx's ---- */
@@ -389,16 +301,7 @@ double randval(void) {
 
 static int64_t randindex(int64_t k) { return (int64_t)(randval() * (double)k); }
 
-static bool randomchar(String s, Value *out, int st) {
-	if (st != StepBytes) { /* an element, under a `with`'s step (step.c) */
-		Bounds bd = step_bounds(s, st);
-		if (bd.n == 0)
-			return false;
-		int64_t r = randindex(bd.n);
-		vm.lastcharpos = bd.off[r] + 1;
-		*out = strval(slice(s, bd.off[r] + 1, bd.off[r + 1] + 1));
-		return true;
-	}
+static bool randomchar(String s, Value *out) {
 	int64_t k = s.n;
 	if (k == 0)
 		return false;
@@ -429,7 +332,7 @@ FN(o_random) {
 	(void)n;
 	if (strvar(a[0])) {
 		Value c;
-		if (!randomchar(vstr(deref(a[0])), &c, curstep()))
+		if (!randomchar(vstr(deref(a[0])), &c))
 			return false;
 		*out = newsubstr(a[0], vm.lastcharpos, vstr(c).n);
 		return true;
@@ -437,25 +340,9 @@ FN(o_random) {
 	Value x = deref(a[0]);
 	switch (VKIND(x)) {
 	case KString:
-		return randomchar(vstr(x), out, curstep());
+		return randomchar(vstr(x), out);
 	case KCset:
-		return randomchar(cset_string(x.w.p), out, StepBytes);
-	case KUset: {
-		int64_t k = uset_size(x.w.p);
-		if (k == 0)
-			return false;
-		*out = strval(uset_nth(x.w.p, randindex(k)));
-		return true;
-	}
-	case KKset: {
-		int64_t k = kset_size(x.w.p);
-		if (k < 0)
-			runerrv(113, x);
-		if (k == 0)
-			return false;
-		*out = strval(kset_nth(x.w.p, randindex(k)));
-		return true;
-	}
+		return randomchar(cset_string(x.w.p), out);
 	case KList: {
 		List *l = x.w.p;
 		if (l->n == 0)

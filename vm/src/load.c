@@ -335,7 +335,7 @@ static void proc(Decoder *d, Proc *p) {
 		if (flags & InstrFile)
 			in->file = small(d);
 		if (flags & InstrStep) { /* icon95's `with`: not Icon 9.5 */
-			fail(d, "a icon95 program (a step), not Icon 9.5");
+			fail(d, "a Gcon program (a step), not Icon 9.5");
 			return;
 		}
 	}
@@ -410,7 +410,7 @@ static Value value(Decoder *d) {
 		return (Value){MKH(KCset, 0, 0), {.p = c}};
 	}
 	case ValUset: /* icon95's: not Icon 9.5 */
-		fail(d, "a icon95 program (a uset), not Icon 9.5");
+		fail(d, "a Gcon program (a uset), not Icon 9.5");
 		break;
 	case ValBuiltin: {
 		int32_t i = small(d);
@@ -512,11 +512,20 @@ static void info_section(Decoder *d) {
 		}
 }
 
-/* quoted returns tag as Go's %q writes it, NUL-terminated (its escapes
- * leave no NUL within). */
+/* quoted returns tag between double quotes, NUL-terminated: printable
+ * ASCII as itself (\" and \\ escaped), any other byte as \xhh. */
 static char *quoted(const uint8_t *tag) {
 	Buf b = {0};
-	goquote(&b, (const char *)tag, 4);
+	bufputc(&b, '"');
+	for (int i = 0; i < 4; i++) {
+		if (tag[i] == '"' || tag[i] == '\\')
+			bufputc(&b, '\\');
+		if (tag[i] >= 0x20 && tag[i] < 0x7F)
+			bufputc(&b, (char)tag[i]);
+		else
+			bufprintf(&b, "\\x%02x", tag[i]);
+	}
+	bufputc(&b, '"');
 	bufputc(&b, 0);
 	return b.b;
 }
@@ -646,9 +655,6 @@ static Buf *validate_proc(const Program *p, const Proc *pr) {
 			bad = "label";
 		if (!bad && (in->file < 0 || in->file > pr->nfiles))
 			bad = "file";
-		/* a step is a `with`'s hidden local (compile.c, F_WITH) */
-		if (!bad && (!inrange(p, pr, in->step) || (in->step.kind != NoOperand && in->step.kind != LocalOp)))
-			bad = "step";
 		if (!bad && (in->h < 0 || in->h >= (pr->ntemps > 1 ? pr->ntemps : 1)))
 			bad = "handle";
 		/* The kinds the VM relies on. */
@@ -735,7 +741,7 @@ static Buf *damaged(Buf *e) { return wrap(msg("damaged program: "), e); }
  * the program in *pp, or a message, which may hold any bytes. */
 Buf *decode(const uint8_t *b, size_t n, Program **pp) {
 	if (n < sizeof Magic || memcmp(b, Magic, sizeof Magic) != 0)
-		return msg("not a icon95 program");
+		return msg("not an icon95 program");
 	Program *p = xcalloc(1, sizeof *p);
 	Decoder d = {b, n, sizeof Magic, NULL, p};
 	uint64_t v = uvarint(&d);

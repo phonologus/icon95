@@ -123,15 +123,6 @@ Author:	Don Woods
 
 ========================================================================
 
-The Unicode Character Database files in deps/unicode (UnicodeData.txt
-and Scripts.txt) are Copyright (c) Unicode, Inc. and are distributed
-under the Unicode License v3, whose copyright and permission notice is
-in deps/unicode/LICENSE. icon95 derives from them icon95-vm's table of
-printable characters (vm/src/unicode.c) and the classes of uclass
-(vm/src/uclass.c), which tools/unicode.sh generates.
-
-------------------------------------------------------------------------
-
 icon95-vm includes stb_image and stb_image_write, and the display servers
 stb_truetype, by Sean Barrett (github.com/nothings/stb), vendored
 unmodified in deps/stb. They are offered under the MIT licence or as

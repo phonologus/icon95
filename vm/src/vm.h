@@ -121,11 +121,9 @@ typedef struct Var {
 	Value k;
 } Var;
 
-typedef struct ScanEnv { /* a scan's saved environment, or a `with`'s saved step (steponly) */
+typedef struct ScanEnv { /* a scan's saved environment */
 	String subject;
 	int64_t pos;
-	Value step;
-	bool steponly;
 } ScanEnv;
 
 /* ---- Files ---- */
@@ -162,7 +160,7 @@ enum {
 	T_VALUES,  /* an array of Values */
 	T_LIST, T_RECORD, T_TABLE, T_SET, T_SUBSTR, T_VAR, T_SCANENV,
 	T_GEN,     /* begins with a Gen: its mark function traces it */
-	T_FRAME, T_COEXP, T_CSET, T_USET, T_KSET,
+	T_FRAME, T_COEXP, T_CSET,
 	T_STRHDR,  /* a String */
 	T_FILE,
 	T_GCVOID,  /* an array of pointers to heap objects */
@@ -289,10 +287,6 @@ typedef struct VM {
 	jmp_buf jmp;
 	int64_t random;
 	int64_t lastcharpos;
-	Value step; /* the step of the operation running: a `with`'s (step.c), or &null */
-	Value scanstep; /* the step of the scan in progress (beside &subject, &pos): a `with`'s, or &null */
-	Value needstep, needstr; /* a user step and string whose boundaries a built-in asked for (step.c) */
-	struct Proc *fillproc; /* icon95._stepfill, which fills them in icon95, once found */
 	int64_t trace;
 	int64_t level;
 	int64_t dump;
@@ -441,63 +435,6 @@ extern Cset *CsetAll, *CsetASCII, *CsetDigits, *CsetLcase, *CsetUcase, *CsetLett
 void cset_init(void);
 const char *csetname_(const Cset *c);
 
-/* ---- Usets (uset.c) ---- */
-
-Uset *newuset(void);
-Uset *usetof(String s);           /* the characters of s read as UTF-8 */
-Uset *usetofcset(const Cset *c);
-Uset *usetop(int op, const Uset *a, const Uset *b);
-Uset *ucomplement(const Uset *c);
-static inline bool uset_hasbyte(const Uset *c, int b) { return c->bits[b >> 6] >> (b & 63) & 1; }
-bool uset_hasrune(const Uset *c, int32_t r);
-int64_t uset_size(const Uset *c);
-bool uset_equal(const Uset *a, const Uset *b);
-bool uset_isuniv(const Uset *c);
-String uset_string(const Uset *c);
-bool umatch(const Uset *c, String s, int64_t off, int *w);
-typedef struct UsetIter {
-	int next, ri;
-	uint32_t x;
-} UsetIter;
-bool uset_next(const Uset *c, UsetIter *it, String *out);
-String uset_nth(const Uset *c, int64_t k); /* member k, 0-based, for ?u */
-extern Uset *UsetUniv;
-void uset_init(void);
-bool cvuset(Value v, Uset **out);
-Uset *mustuset(Value v);
-Uset *uset_make(const uint64_t bits[4], uint32_t (*r)[2], int n); /* r sorted or not, merged */
-
-/* ---- Ksets (kset.c) ---- */
-
-/* Kset: a set of strings, as its endpoints: e[0] < e[1] < ... in byte
- * order, the set being [e[0], e[1]) ∪ [e[2], e[3]) ∪ ..., the last
- * interval without end if n is odd (Gcon's design/design.md, "Decision (Sean,
- * 2026-12-04): ksets"). */
-typedef struct Kset {
-	int64_t n;
-	String *e; /* a T_STRINGS block, or NULL */
-} Kset;
-extern Kset *KsetUniv;
-void kset_init(void);
-Kset *ksetofstrings(const String *s, int64_t n, bool prefix); /* the members, or every string beginning with one */
-Kset *ksetofcset(const Cset *c, bool prefix);
-Kset *ksetofuset(const Uset *u, bool prefix);
-Kset *ksetop(int op, const Kset *a, const Kset *b); /* '+', '*', '-' */
-Kset *kcomplement(const Kset *k);
-bool kset_has(const Kset *k, const char *p, int64_t n);
-int64_t kset_size(const Kset *k); /* -1 if infinite */
-typedef struct KsetIter {
-	int64_t pair, j;
-} KsetIter;
-bool kset_next(const Kset *k, KsetIter *it, String *out); /* in byte order; k finite */
-String kset_nth(const Kset *k, int64_t i);                /* member i, 0-based; k finite */
-bool kset_equal(const Kset *a, const Kset *b);
-int kset_compare(const Kset *a, const Kset *b);
-uint64_t kset_hash(const Kset *k);
-Cset *kset_cset(const Kset *k); /* the one-byte members */
-Uset *kset_uset(const Kset *k); /* the one-character members */
-void imagekset(Buf *b, const Kset *k);
-
 /* ---- Structures (struct.c) ---- */
 
 List *newlist(int64_t n);
@@ -526,7 +463,7 @@ String bufstring(Buf *b);
 
 /* ---- Scanning and generators (scan.c) ---- */
 
-void scanenter(Value v, Value *slot, Value step);
+void scanenter(Value v, Value *slot);
 void scanswap(Value *e);
 Gen *newrestorer(Value v, int64_t old);
 bool tabto(int64_t p, Value *out, int64_t *old);
@@ -580,37 +517,5 @@ void file_fns_init(void);
 void scan_init(void);
 void struct_init(void);
 void strfn_init(void);
-
-/* ---- The step (step.c): what an element of a string is, set by `with` */
-
-/* A step's kind: bytes, code points, graphemes, or a user's step, a
- * procedure (StepUser + its index among those used as steps: step.c). */
-enum { StepBytes, StepCodepoints, StepGraphemes, StepUser };
-
-/* Bounds: the byte offsets (from 0) of a string's n elements, off[n]
- * its length. */
-typedef struct Bounds {
-	const int64_t *off;
-	int64_t n;
-} Bounds;
-
-void step_init(void);
-void step_forget(void);              /* a collection: strings may be freed */
-int step_kind(Value v);              /* -1 if v is not a step */
-Bounds step_bounds(String s, int kind); /* valid until 8 more are made */
-int64_t step_width(String s, int64_t off, int kind); /* of the element at off; one byte at least */
-int64_t step_gnext(const char *s, int64_t n, int64_t off);   /* the grapheme at off ends */
-int64_t step_gprev(const char *s, int64_t n, int64_t off); /* the grapheme ending at off starts */
-String step_slice(String s, Bounds b, int64_t i, int64_t j);
-int64_t step_at(Bounds b, int64_t p);  /* the element position of byte position p, or 0 if p is not a boundary */
-bool step_member(const char *p, int64_t n, const Cset *c, const Uset *u, const Kset *k); /* an element in a cset, uset or kset */
-void step_alphabet(int st, Value step); /* error 157 unless st has an alphabet (bytes, code points) */
-void step_mark(void);                 /* the collector: the procedures used as steps */
-void step_install(Value step, Value s, Value list); /* the boundaries _stepfill made, or error 205 */
-void step_check(Value step);          /* &pos on a boundary of step in &subject, or error 220 */
-/* curstep: the step of the operation running (vm.step, interp.c) */
-static inline int curstep(void) { return ISNULL(vm.step) ? StepBytes : step_kind(vm.step); }
-/* scanstep: the step of the scan in progress (vm.scanstep, scan.c) */
-static inline int scanstep(void) { return ISNULL(vm.scanstep) ? StepBytes : step_kind(vm.scanstep); }
 
 #endif

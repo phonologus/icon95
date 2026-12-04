@@ -29,8 +29,6 @@ tests-general/checkc     (2026-11-27) csets are Icon 9.5's 256 bytes
 tests-general/scan       again: the output is now iconx's .std exactly
 ipl-progs/ifncsgen       (2026-11-27) len and readrunes are removed too
 ipl-progs/ifncsgen       (2026-11-27) icon95's uord and uset
-ipl-progs/irunerr        (2026-11-27) icon95's errors 127 (uset expected) and
-                         128 (cset and uset mixed)
 ipl-progs/ifncsgen       (2026-11-27) utf8valid is renamed uvalid
 ipl-progs/ifncsgen       (2026-11-30) icon95's uchar, uord, uset and uvalid
                          are generated only in a program that links
@@ -38,11 +36,5 @@ ipl-progs/ifncsgen       (2026-11-30) icon95's uchar, uord, uset and uvalid
 tests-general/kwds       (2026-11-30) "icon95 graphics" and _ICON95_GRAPHICS
                          in place of "SDL graphics" and _SDL_GRAPHICS:
                          icon95 draws with its own servers, not only SDL
-ipl-progs/irunerr        (2026-12-02) icon95's errors 156 (step expected),
-                         157 (no alphabet under this step, 2026-12-03) and
-                         220 (position not on a boundary), with's
-ipl-progs/irunerr        (2026-12-04) icon95's error 158 (kset expected), the
-                         ksets' error for a cset or uset where a kset is
-                         needed, and 157's text now "kset expected under
-                         this step" (Gcon's design/design.md, "Decision (Sean, 2026-12-04):
-                         ksets")
+ipl-progs/irunerr        (2026-12-04, v1.0.1) Gcon's errors 127, 128, 156-158
+                         and 220 are gone with its usets, ksets and steps

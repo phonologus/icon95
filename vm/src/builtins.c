@@ -804,12 +804,9 @@ static void setplain(Builtin *b) {
 void builtins_init(void) {
 	gc_init();
 	cset_init();
-	uset_init();
-	kset_init();
 	num_init();
 	struct_init();
 	scan_init();
-	step_init();
 	strfn_init();
 	file_fns_init();
 	graphics_init();
