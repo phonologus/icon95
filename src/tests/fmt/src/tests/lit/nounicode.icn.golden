@@ -1,0 +1,6 @@
+src/tests/lit/nounicode.icn:
+	4:11: invalid character
+	5:10: invalid character
+	4:11: expected expression, found ILLEGAL
+	5:10: expected "," or ")", found ILLEGAL
+status 2

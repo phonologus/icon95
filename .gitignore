@@ -1,0 +1,10 @@
+/icon95
+*.test
+*.out
+!/vm/tests/ref/expected/*.out
+!/vm/tests/expected/*/*.out
+/bin/
+/libexec/
+/lib/libcfunc.so
+/lib/libcfunc.so.new
+/doc/html/

@@ -1,0 +1,27 @@
+usage: icon95 lsp [-log file]
+
+Lsp is icon95's language server, for editors. It speaks the Language
+Server Protocol on standard input and output, and gives diagnostics as
+you type (translation errors and icon95 vet's findings), hover
+documentation, go to definition, references, completion, signature
+help, rename and formatting (as icon95 fmt).
+
+The flags are:
+
+	-log file
+		append the server's log to file instead of standard error.
+
+Editors that pass -stdio may do so; it is accepted and ignored. -version
+prints the version.
+
+Hover documentation for Icon's built-in functions, keywords and
+operations is the reference's (icon95 doc ref/index): for Icon 9.5's, the
+text of The Icon Programming Language's reference manual, which its
+authors placed in the public domain. A procedure's comes from its doc
+comment.
+
+The client may send the initialization option "ipath" (more directories
+to search for linked files). The editor extensions in icon95's editors
+directory set these up.
+
+See also: icon95 help fmt, icon95 help vet, icon95 doc editors.

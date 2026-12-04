@@ -1,0 +1,26 @@
+usage: icon95 build [-nographics] [-o out] file.icn
+
+Build translates file.icn and the files it links into one executable
+file. By default the file is named as icont names its output: the
+source file's name without ".icn", in the current directory.
+
+The flags are:
+
+	-nographics
+		build the program as Icon built without graphics, as
+		icon95 help run says: it never has graphics, wherever it runs.
+	-o out
+		write the program to out instead.
+
+The built program is a short shell script followed by the program's
+VM code. It runs on icon95-vm, found in this order: $ICON95VM, a icon95-vm;
+$ICON95, a icon95; the icon95-vm of the root that built it; a icon95 in the
+program's directory (for a program copied with its icon95 to where that
+icon95-vm is not); the icon95 that built it; icon95 on the PATH. A built
+program therefore needs a icon95 installation to run, but no source
+files, and it can be moved.
+
+A program built by a different version of icon95, whose VM code this
+version does not read, is refused with a message to rebuild it.
+
+See also: icon95 help run, icon95 help library.

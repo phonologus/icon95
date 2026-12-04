@@ -1,0 +1,315 @@
+/*
+ * icon95 runs Icon programs (Gcon's Go reference's cmd/gcon).
+ *
+ *	icon95 run file [args...]        run Icon source, or a built program
+ *	icon95 build [-o out] file.icn   build a program: an executable file
+ *	icon95 dis file                  list the VM code of source or a built program
+ *	icon95 fmt [-l] [-w] [-d] [path ...]
+ *	                               format Icon source
+ *	icon95 lsp [-log file] [-docs dir]
+ *	                               the language server
+ *	icon95 vet file.icn ...          report likely mistakes
+ *	icon95 env                       print icon95's root and library search paths
+ *	icon95 version                   print icon95's version
+ *	icon95 help [command | topic]    the manual (help.c, src/help)
+ *	icon95 doc [flags] [name]        the documentation (doc.c, doc/)
+ *
+ * Programs run on icon95-vm, the root's (libexec/icon95-vm) or $ICON95VM's.
+ */
+#include "doc.h"
+#include "driver.h"
+#include "format.h"
+#include "help.h"
+#include "ipp.h"
+#include "lsp.h"
+#include "vet.h"
+
+#include <errno.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static Root root;
+
+static Config config(void) {
+	Config c = {root.dir, false};
+	return c;
+}
+
+/* vm returns the icon95-vm to use, or reports why there is none. */
+static const char *vm(void) {
+	const char *from;
+	const char *p = findvm(root.dir, &from);
+	if (!p) {
+		fprintf(stderr, "icon95: no icon95-vm: none in the root's libexec, and ICON95VM is not set; see icon95 env\n");
+		exit(1);
+	}
+	return p;
+}
+
+/* build writes the built program, by default named as icont names its
+ * output: the main file's name without ".icn", in the current
+ * directory. Flags are parsed as Go's flag package parses them. */
+static int build(int argc, char **argv) {
+	const char *out = NULL;
+	bool nographics = false;
+	int i = 0;
+	for (; i < argc; i++) {
+		char *a = argv[i];
+		if (a[0] != '-' || !a[1])
+			break;
+		if (!strcmp(a, "--")) {
+			i++;
+			break;
+		}
+		char *name = a + 1 + (a[1] == '-');
+		char *eq = strchr(name, '=');
+		size_t nl = eq ? (size_t)(eq - name) : strlen(name);
+		if ((nl == 1 && name[0] == 'h') || (nl == 4 && !strncmp(name, "help", 4)))
+			help_page("build");
+		if (nl == 10 && !strncmp(name, "nographics", 10) && !eq) {
+			nographics = true;
+			continue;
+		}
+		if (nl != 1 || name[0] != 'o') {
+			fprintf(stderr, "flag provided but not defined: -%.*s\n", (int)nl, name);
+			help_usage("build");
+		}
+		if (eq)
+			out = eq + 1;
+		else if (i + 1 < argc)
+			out = argv[++i];
+		else {
+			fprintf(stderr, "flag needs an argument: -o\n");
+			help_usage("build");
+		}
+	}
+	if (argc - i != 1)
+		help_usage("build");
+	const char *src = argv[i];
+	if (!out) {
+		const char *base = strrchr(src, '/');
+		base = base ? base + 1 : src;
+		size_t n = strlen(base);
+		if (n < 4 || strcmp(base + n - 4, ".icn")) {
+			fprintf(stderr, "icon95 build: %s: name the output with -o\n", src);
+			return 2;
+		}
+		out = xstrndup(base, n - 4);
+	}
+	Config c = config();
+	c.nographics = nographics;
+	StrVec errs = {0};
+	if (!buildfile(src, out, executable(), &c, &errs)) {
+		report(&errs, &c);
+		return 1;
+	}
+	return 0;
+}
+
+/* frontinfo is vet's resolver for a program the driver translated. */
+static SemaInfo *frontinfo(void *ctx, SemaFile *f) {
+	Front *fe = ctx;
+	for (size_t i = 0; i < fe->n; i++)
+		if (fe->files[i].info->file == f)
+			return fe->files[i].info;
+	return NULL;
+}
+
+/* frontlink is vet's link resolver for a program the driver translated:
+ * what front_end recorded for the link declaration's token. */
+static VetLinkKind frontlink(void *ctx, SemaInfo *from, Token *name) {
+	(void)from;
+	Front *fe = ctx;
+	for (size_t i = 0; i < fe->nlinks; i++)
+		if (fe->links[i].tok == name)
+			return (VetLinkKind)fe->links[i].kind;
+	return VetLinkOther;
+}
+
+/* inlib reports whether path is in the root's library. */
+static bool inlib(const char *path) {
+	if (!root.dir)
+		return false;
+	char *lib = pathjoin(root.dir, "lib");
+	char *ap = pathabs(path);
+	size_t n = strlen(lib);
+	return !strncmp(ap, lib, n) && ap[n] == '/';
+}
+
+/* vet: icon95 vet file.icn ...: each file as a program, with
+ * the files it links; findings in files outside the root's library are
+ * reported as "file:line: message". Exit status 1 if there are any, 2
+ * if a program cannot be translated. */
+static int vet(int argc, char **argv) {
+	VetOptions opts = {0};
+	int i = 0;
+	for (; i < argc; i++) {
+		char *a = argv[i];
+		if (a[0] != '-' || !a[1])
+			break;
+		if (!strcmp(a, "--")) {
+			i++;
+			break;
+		}
+		char *name = a + 1 + (a[1] == '-');
+		if (!strcmp(name, "h") || !strcmp(name, "help"))
+			help_page("vet");
+		fprintf(stderr, "flag provided but not defined: -%s\n", name);
+		help_usage("vet");
+	}
+	if (i == argc)
+		help_usage("vet");
+	Config c = config();
+	int status = 0;
+	bool found = false;
+	for (; i < argc; i++) {
+		const char *path = argv[i];
+		FILE *fp = fopen(path, "rb");
+		if (!fp) {
+			fprintf(stderr, "icon95 vet: open %s: %s\n", path, strerror(errno));
+			status = 2;
+			continue;
+		}
+		Buf src = {0};
+		char chunk[65536];
+		size_t k;
+		while ((k = fread(chunk, 1, sizeof chunk, fp)) > 0)
+			bufadd(&src, chunk, k);
+		fclose(fp);
+		StrVec errs = {0};
+		Front *fe = front_end(path, src.b ? src.b : "", src.n, &c, &errs);
+		if (!fe) {
+			report(&errs, &c);
+			status = 2;
+			continue;
+		}
+		for (size_t j = 0; j < fe->n; j++) {
+			if (inlib(fe->paths[j]))
+				continue;
+			VetFindings out = {0};
+			opts.link = frontlink, opts.linkctx = fe;
+			vet_file(fe->prog, fe->files[j].info, frontinfo, fe, opts, &out);
+			for (size_t m = 0; m < out.n; m++) {
+				const char *file;
+				long line;
+				ipp_locate(fe->files[j].map, out.v[m].offset, &file, &line);
+				printf("%s:%ld: %s\n", file, line, out.v[m].msg);
+				found = found || !out.v[m].doc; /* a doc comment's warning: not a mistake */
+			}
+		}
+	}
+	if (status)
+		return status;
+	return found ? 1 : 0;
+}
+
+/* sq quotes s for sh. */
+static void sq(const char *s) {
+	putchar('\'');
+	for (; *s; s++) {
+		if (*s == '\'')
+			fputs("'\\''", stdout);
+		else
+			putchar(*s);
+	}
+	putchar('\'');
+}
+
+static void var(const char *name, const char *val) {
+	printf("%s=", name);
+	sq(val ? val : "");
+	putchar('\n');
+}
+
+static void joined(const char *name, StrVec v) {
+	Buf b = {0};
+	bufputc(&b, '.');
+	for (size_t i = 0; i < v.n; i++) {
+		bufputc(&b, ':');
+		bufputs(&b, v.v[i]);
+	}
+	var(name, b.b);
+}
+
+/* env prints icon95's root and search paths, as go env prints Go's, in a
+ * form sh can read. */
+static void env(void) {
+	Config c = config();
+	var("ICON95ROOT", root.dir);
+	var("ICON95ROOTFROM", root.source);
+	var("IPATH", getenv("IPATH"));
+	var("LPATH", getenv("LPATH"));
+	joined("ICON95LINKPATH", cfg_libpath(&c));
+	joined("ICON95INCLUDEPATH", cfg_includepath(&c));
+	const char *from;
+	const char *p = findvm(root.dir, &from);
+	var("ICON95VM", p);
+	var("ICON95VMFROM", from);
+	var("ICON95VERSION", ICON95_VERSION);
+}
+
+int main(int argc, char **argv) {
+	if (argc > 0 && argv[0] && *argv[0])
+		icon95_argv0 = argv[0];
+	if (argc < 2)
+		help_overview();
+	const char *cmd = argv[1];
+	if (!strcmp(cmd, "help"))
+		return help_main(argc - 1, argv + 1);
+	root = root_find();
+	Config c = config();
+	if (!strcmp(cmd, "run")) {
+		/* flags before the file, as Go's; everything after it is the
+		 * program's */
+		int i = 2;
+		for (; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
+			const char *name = argv[i] + 1 + (argv[i][1] == '-');
+			if (help_isflag(argv[i]))
+				help_page("run");
+			if (!strcmp(argv[i], "--")) {
+				i++;
+				break;
+			}
+			if (strcmp(name, "nographics")) {
+				fprintf(stderr, "flag provided but not defined: -%s\n", name);
+				help_usage("run");
+			}
+			c.nographics = true;
+		}
+		if (i >= argc)
+			help_usage("run");
+		return execvm(vm(), argv[i], argv + i + 1, argc - i - 1, false, &c);
+	}
+	if (!strcmp(cmd, "build"))
+		return build(argc - 2, argv + 2);
+	if (!strcmp(cmd, "dis")) {
+		if (argc == 3 && help_isflag(argv[2]))
+			help_page("dis");
+		if (argc != 3)
+			help_usage("dis");
+		return execvm(vm(), argv[2], NULL, 0, true, &c);
+	}
+	if (!strcmp(cmd, "doc"))
+		return doc_main(argc - 1, argv + 1);
+	if (!strcmp(cmd, "lsp"))
+		return lsp_main(argc - 1, argv + 1);
+	if (!strcmp(cmd, "vet"))
+		return vet(argc - 2, argv + 2);
+	if (!strcmp(cmd, "fmt"))
+		return format_main(argc - 1, argv + 1);
+	if (!strcmp(cmd, "env") || !strcmp(cmd, "version")) {
+		if (argc == 3 && help_isflag(argv[2]))
+			help_page(cmd);
+		if (argc != 2)
+			help_usage(cmd);
+		if (!strcmp(cmd, "env"))
+			env();
+		else
+			printf("icon95 %s\n", ICON95_VERSION);
+		return 0;
+	}
+	fprintf(stderr, "icon95 %s: unknown command\nRun 'icon95 help' for usage.\n", cmd);
+	return 2;
+}

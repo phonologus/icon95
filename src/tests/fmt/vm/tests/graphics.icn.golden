@@ -1,0 +1,133 @@
+# graphics: the graphics functions on a hidden canvas, so that no display
+# is needed: attributes, colours, fonts, drawing read back with Pixel,
+# Clone, patterns, the event list, &window, errors (tests/graphics.sh).
+procedure main()
+   local w, c
+   w := open("test", "g", "canvas=hidden", "size=200,100") | stop("open failed")
+   write(image(w), " ", type(w))
+   &window := w
+   write("size ", WAttrib("size"), " canvas ", WAttrib("canvas"), " font ", WAttrib("font"))
+   every writes(" ", WAttrib("ascent" | "descent" | "fwidth" | "fheight" | "leading" | "rows" | "columns"))
+   write()
+   write("fg ", Fg(), " bg ", Bg())
+   write("Fg red ", Fg("red"), " light blue ", Fg("light blue"), " #0f0 ", Fg("#0f0"))
+   write("X name ", Fg("LightSlateGray"), " again ", Fg("light slate gray"))
+   write("bad colour ", Fg("no such colour") | "fails")
+   Fg("red")
+   FillRectangle(10, 10, 20, 20)
+   Fg("blue")
+   DrawLine(0, 50, 199, 50)
+   every writes(" ", Pixel(15, 15, 1, 1) | Pixel(100, 50, 1, 1) | Pixel(150, 80, 1, 1))
+   write()
+   n := 0; every Pixel(9, 9, 3, 2) do n +:= 1; write("pixels in 3x2: ", n)
+   write("drawop ", WAttrib("drawop=reverse", "drawop"), " linewidth ", WAttrib("linewidth=3", "linewidth"))
+   every write("query ", WAttrib("fg", "bg", "dx", "linestyle"))
+   write("TextWidth ", TextWidth("Hello"))
+   # (Font produces the font found, which differs between servers and X fonts)
+   write("Font ", (Font("sans,14") & "sans,14") | "fails", " ", WAttrib("fheight"), " width ", TextWidth("Hello"))
+   c := Clone(w, "fg=green")
+   write("clone ", image(c), " fg ", Fg(c), " orig fg ", Fg(w))
+   FillRectangle(c, 100, 0, 10, 10)
+   write("clone drew ", Pixel(w, 105, 5, 1, 1))
+   # Uncouple releases a binding; the canvas stays for its others
+   k := Couple(w, Clone(w, "fg=red"))
+   write("couple ", image(k))
+   Uncouple(k)
+   Uncouple(Clone(w))
+   write("after uncouple: depth ", WAttrib(w, "depth"), " fg ", Fg(c))
+   # open mode x is a window too; QueryPointer generates x and y
+   x := open("xmode", "x", "canvas=hidden", "size=10,10") | stop("mode x failed")
+   writes("mode x ", image(x), "; pointer")
+   every writes(" ", QueryPointer(x))
+   write(" (", type(QueryPointer(x)), ")")
+   close(x)
+   write("&window ", image(&window))
+   # patterns, and events put on the list by the program (Pending)
+   WAttrib("drawop=copy", "fg=blue")
+   write("pattern ", WAttrib("pattern=checkers", "fillstyle=textured", "pattern"))
+   FillRectangle(0, 60, 8, 8)
+   every writes(" ", Pixel(0, 60, 8, 1) | Pixel(0, 64, 8, 1))
+   write()
+   WAttrib("fillstyle=solid")
+   Pending(w, "a", 1, 2)
+   write("pending ", *Pending(w), " event ", image(Event(w)), " &x ", &x, " &y ", &y)
+   Pending(w, &lpress, 65536 + 10, 20 + 3 * 65536)
+   write("event ", Event(w), " &x ", &x, " &y ", &y, " &interval ", &interval,
+      " &control ", (&control & "on") | "off")
+   &x := 21
+   write("&col after &x := 21: ", &col)
+   &error := -1
+   WAttrib("nosuch") | write("error ", &errornumber, " ", &errortext)
+   WAttrib("ascent=3") | write("error ", &errornumber, " ", &errortext)
+   &x | write("error ", &errornumber)
+   &error := 0
+   close(w)
+   write("closed; ", image(w))
+   &error := -1
+   DrawLine(w, 0, 0, 1, 1) | write("error ", &errornumber, " ", &errortext)
+   # WAttrib("font") names the font the server found, which Font opens
+   # again (an X font name, a bitmap font's, "Full Name,size")
+   q := open("ft", "g", "canvas=hidden", "size=4,4") | stop("no canvas")
+   every f := "fixed" | "mono,12" | "mono,bold,12" | "serif,14" do
+      if Font(q, f) then {
+         n := WAttrib(q, "font")
+         writes(f, " ", if Font(q, n) & WAttrib(q, "font") == n then "round-trips; " else "is lost; ")
+      }
+   write(); close(q)
+   # icon95's antialias attribute: on by default (ICON95ANTIALIAS=off makes
+   # the default off); a context's own, which Clone copies
+   q := open("aa", "g", "canvas=hidden", "size=4,4") | stop("no canvas")
+   write("antialias ", WAttrib(q, "antialias"), "; off ", WAttrib(q, "antialias=off", "antialias"),
+      "; clone ", WAttrib(Clone(q), "antialias"), "; maybe ",
+      (WAttrib(q, "antialias=maybe") & "accepted") | "refused")
+   close(q)
+   # image files: written and read back by icon95-vm (imgcodec.c), whatever
+   # the server (rectangles alone, which every server draws alike)
+   p := open("p", "g", "canvas=hidden", "size=40,30", "bg=white") | stop("no canvas")
+   Fg(p, "red"); FillRectangle(p, 0, 0, 20, 15)
+   Fg(p, "dark blue"); FillRectangle(p, 20, 15, 20, 15)
+   Fg(p, "#4080c0"); FillRectangle(p, 5, 20, 10, 8)
+   every ext := "png" | "bmp" | "qoi" | "jpg" | "xyz" do {
+      f := "img." || ext
+      WriteImage(p, f) | { write(ext, ": not written"); next }
+      q := open("q", "g", "canvas=hidden", "image=" || f) | { write(ext, ": not read"); next }
+      same := worst := 0
+      every y := 0 to 29 & x := 0 to 39 do {
+         a := Pixel(p, x, y, 1, 1)
+         b := Pixel(q, x, y, 1, 1)
+         if a == b then same +:= 1 else worst <:= colourdiff(a, b)
+      }
+      write(ext, ": ", WAttrib(q, "width"), "x", WAttrib(q, "height"), ", ", same, " of 1200 the same",
+         if worst > 0 then ", the rest within " || (worst + 255) / 256 || "/256" else "")
+      close(q)
+   }
+   close(p)
+   # display=: names the one display when a window is opened ("" or
+   # what WAttrib reports, as the IPL's vdialog passes it on); not after
+   d := open("d", "g", "canvas=hidden", "display=") | stop("display= refused")
+   write("display= ", type(d), " again ", type(open("e", "g", "canvas=hidden",
+      "display=" || WAttrib(d, "display"))) | "refused",
+      " later ", WAttrib(d, "display=x") | "refused",
+      " other ", type(open("f", "g", "canvas=hidden", "display=no such display")) | "refused")
+end
+
+# colourdiff is the largest difference between two colours' channels
+# ("r,g,b", as Pixel gives them).
+procedure colourdiff(a, b)
+   local la, lb, d, i
+   la := chans(a)
+   lb := chans(b)
+   d := 0
+   every i := 1 to 3 do
+      d <:= abs(la[i] - lb[i])
+   return d
+end
+
+procedure chans(s)
+   local l
+   l := []
+   s ? while put(l, integer(tab(upto(',') | 0))) do
+      move(1) | break
+   return l
+end
+status 0

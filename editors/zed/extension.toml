@@ -1,0 +1,19 @@
+id = "icon95"
+name = "Icon (icon95)"
+version = "0.9.1"
+schema_version = 1
+authors = ["Sean Jensen"]
+description = "Icon 9.5, as icon95 reads it: highlighting (with the built-ins), outline, and icon95's language server (diagnostics and vet warnings, hover, go to definition, references, completion, signature help, rename, formatting)."
+repository = "https://github.com/phonologus/icon95"
+
+# The grammar is in this repository, editors/tree-sitter-icon95, pinned at
+# the commit that last changed it (editors/test.sh checks that the pinned
+# grammar is the current one).
+[grammars.icon95]
+repository = "https://github.com/phonologus/icon95"
+rev = "71978944788822d0d397d70d7123739dadad46ed"
+path = "editors/tree-sitter-icon95"
+
+[language_servers.icon95]
+name = "icon95"
+languages = ["Icon"]

@@ -1,0 +1,32 @@
+A icon95 root is a directory holding the Icon Program Library (lib/ipl)
+and icon95-vm (libexec), as a Go root holds Go's library and tools. A
+checkout that build.sh has built is a root.
+icon95 finds its root from its own location (bin/..); ICON95ROOT names
+another.
+
+A declaration "link name" links name.icn, the first found of:
+
+	name.icn in the current directory
+	name.icn in each directory of IPATH
+	the IPL's procedures: lib/ipl/procs, then lib/ipl/gprocs
+
+A file that declares main is passed over: it is a program, not a
+library. icon95 links from source, so no .u1 or .u2 files are needed or
+written; nothing is written beside your sources.
+
+A directive "$include file" includes the first found of:
+
+	file, as named (relative to the current directory)
+	file in each directory of LPATH
+	the IPL's include files: lib/ipl/incl, then lib/ipl/gincl
+
+IPATH and LPATH hold directories separated by spaces or colons, as
+icont's do. "icon95 env" prints both search paths in full.
+
+The language server, icon95 lsp, searches the same places, except that an
+editor may start it in any directory: in place of the current
+directory, it searches the linking file's own directory, then the
+editor's workspace folders (and before IPATH, the directories the
+editor's "ipath" setting names). It finds $include files the same way.
+
+See also: icon95 help environment.

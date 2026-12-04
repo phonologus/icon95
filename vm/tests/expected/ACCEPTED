@@ -1,0 +1,48 @@
+Programs whose recorded run is icon95-vm's, not icon95's Go VM's (recorded
+with tests/expected.sh -accept), and why.
+
+ipl-progs/ifncsgen       function() generates the graphics functions,
+                         as a graphics iconx's does (the Go VM has none)
+ipl-progs/irunerr        the error texts include 140-147 (graphics)
+tests-general/features   &features includes "dynamic loading",
+                         "external values" and "graphics", each with its
+                         predefined symbol (icon95 now predefines the
+                         runtime's: _DYNAMIC_LOADING, _EXTERNAL_VALUES,
+                         _GRAPHICS)
+tests-general/prepro     the same symbols: its output is now iconx's
+                         prepro.std exactly (the Go VM, lacking the
+                         features, reports "unexpected predefined symbol")
+ipl-progs/ifncsgen       function() now generates DrawCurve, DrawImage,
+                         PaletteChars, PaletteColor, PaletteKey, ReadImage
+                         and WriteImage, and the graphics functions have
+                         iconx's arities (args()): identical to icon-sdl's
+                         iconx but for icon95's own bytes, len, readrunes,
+                         runes, uchar and utf8valid
+tests-general/kwds       &features includes "SDL graphics" (icon95 predefines
+                         _SDL_GRAPHICS, as icon-sdl does), which this copy
+                         of the test does not drop as optional (icon-sdl's
+                         does; tests/conformance.sh makes that change)
+ipl-progs/ifncsgen       (2026-11-27) strings are bytes again: icon95's
+                         runes and bytes are gone, leaving len,
+                         readrunes, uchar and utf8valid
+tests-general/checkc     (2026-11-27) csets are Icon 9.5's 256 bytes
+tests-general/scan       again: the output is now iconx's .std exactly
+ipl-progs/ifncsgen       (2026-11-27) len and readrunes are removed too
+ipl-progs/ifncsgen       (2026-11-27) icon95's uord and uset
+ipl-progs/irunerr        (2026-11-27) icon95's errors 127 (uset expected) and
+                         128 (cset and uset mixed)
+ipl-progs/ifncsgen       (2026-11-27) utf8valid is renamed uvalid
+ipl-progs/ifncsgen       (2026-11-30) icon95's uchar, uord, uset and uvalid
+                         are generated only in a program that links
+                         unicode: none here (Icon 9.5's functions)
+tests-general/kwds       (2026-11-30) "icon95 graphics" and _ICON95_GRAPHICS
+                         in place of "SDL graphics" and _SDL_GRAPHICS:
+                         icon95 draws with its own servers, not only SDL
+ipl-progs/irunerr        (2026-12-02) icon95's errors 156 (step expected),
+                         157 (no alphabet under this step, 2026-12-03) and
+                         220 (position not on a boundary), with's
+ipl-progs/irunerr        (2026-12-04) icon95's error 158 (kset expected), the
+                         ksets' error for a cset or uset where a kset is
+                         needed, and 157's text now "kset expected under
+                         this step" (Gcon's design/design.md, "Decision (Sean, 2026-12-04):
+                         ksets")

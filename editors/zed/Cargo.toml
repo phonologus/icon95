@@ -1,0 +1,13 @@
+[package]
+name = "zed_icon95"
+version = "0.9.1"
+edition = "2021"
+publish = false
+license = "MIT"
+
+[lib]
+path = "src/icon95.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+zed_extension_api = "0.7.0"

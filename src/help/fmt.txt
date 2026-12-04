@@ -1,0 +1,27 @@
+usage: icon95 fmt [-l] [-w] [-d] [path ...]
+
+Fmt formats Icon source in icon95's one layout, as gofmt formats Go: there
+are no style options. It reformats layout only: the tokens, comments and
+meaning of the program are unchanged. A procedure's doc comment written
+as the reference writes an entry (icon95 doc comments) is laid out as
+the reference does.
+
+Each path is a file or a directory; a directory's .icn files are
+formatted, in lexical order, at any depth. With no path, fmt formats
+standard input.
+
+By default fmt writes the formatted source to standard output. The flags
+are:
+
+	-d
+		display diffs instead of rewriting files.
+	-l
+		list files whose formatting differs from icon95 fmt's.
+	-w
+		write the result to the source file instead of standard
+		output. Not allowed with standard input.
+
+A file that cannot be parsed is reported and left unchanged, and the
+exit status is then 2.
+
+See also: icon95 help vet, icon95 doc editors.

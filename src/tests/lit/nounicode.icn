@@ -1,0 +1,8 @@
+# In Icon 9.5 a uset literal, a $"..." string and &uset are errors;
+# the language server reports what icon95 build reports.
+procedure main()
+   write(*$'abc')
+   write($"abc")
+   write(*&uset)
+   write(*'abc')
+end

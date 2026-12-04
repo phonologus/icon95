@@ -1,0 +1,8 @@
+usage: icon95 help [command | topic]
+
+Help shows help for a command or topic. With no argument, it lists the
+commands and topics.
+
+"icon95 command -h" shows the same help for a command.
+
+See also: icon95 help doc.

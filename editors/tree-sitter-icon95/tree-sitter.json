@@ -1,0 +1,33 @@
+{
+  "$schema": "https://tree-sitter.github.io/tree-sitter/assets/schemas/config.schema.json",
+  "grammars": [
+    {
+      "name": "icon95",
+      "camelcase": "icon95",
+      "title": "Icon (icon95)",
+      "scope": "source.icon",
+      "path": ".",
+      "file-types": [
+        "icn"
+      ],
+      "highlights": "queries/highlights.scm",
+      "injection-regex": "^(icon|icon95)$"
+    }
+  ],
+  "metadata": {
+    "version": "0.9.1",
+    "license": "MIT",
+    "description": "Icon grammar for tree-sitter, as icon95 reads Icon",
+    "links": {
+      "repository": "https://github.com/phonologus/icon95"
+    }
+  },
+  "bindings": {
+    "c": false,
+    "go": false,
+    "node": false,
+    "python": false,
+    "rust": false,
+    "swift": false
+  }
+}

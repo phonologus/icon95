@@ -1,0 +1,1339 @@
+/*
+ * The interpreter (icon95's vm.go, coexpr.go, errors.go): a loop over the
+ * running frame's instructions that never recurses in C for Icon-level
+ * control. Procedure call, return, suspension and resumption switch
+ * frames; a suspended procedure is a frame held in a temporary of its
+ * caller; a co-expression is a chain of frames, and switching
+ * co-expressions switches the running chain. A run-time error unwinds
+ * to run() by longjmp, which converts it to failure if &error allows,
+ * or reports it.
+ */
+#include "vm.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+VM vm;
+
+/* ---- Errors ---- */
+
+static const struct {
+	int num;
+	const char *text;
+} errors[] = {
+	{101, "integer expected or out of range"}, {102, "numeric expected"},
+	{103, "string expected"}, {104, "cset expected"}, {105, "file expected"},
+	{106, "procedure or integer expected"}, {107, "record expected"},
+	{108, "list expected"}, {109, "string or file expected"},
+	{110, "string or list expected"}, {111, "variable expected"},
+	{112, "invalid type to size operation"}, {113, "invalid type to random operation"},
+	{114, "invalid type to subscript operation"}, {115, "structure expected"},
+	{116, "invalid type to element generator"}, {117, "missing main procedure"},
+	{118, "co-expression expected"}, {119, "set expected"},
+	{120, "two csets or two sets expected"}, {121, "function not supported"},
+	{122, "set or table expected"}, {123, "invalid type"}, {124, "table expected"},
+	{125, "list, record, or set expected"}, {126, "list or record expected"},
+	{127, "uset expected"}, {128, "cset and uset mixed"}, /* icon95 */
+	{131, "external expected"}, {132, "incorrect external type"},
+	{133, "invalid external value"}, {134, "malformed external value"},
+	{140, "window expected"}, {141, "program terminated by window manager"},
+	{142, "attempt to read/write on closed window"}, {143, "malformed event queue"},
+	{144, "window system error"}, {145, "bad window attribute"},
+	{146, "incorrect number of arguments to drawing function"},
+	{147, "window attribute cannot be read or written as requested"},
+	{156, "step expected"}, /* icon95: `with` */
+	{157, "kset expected under this step"}, /* icon95: a cset or uset test under &graphemes or a user's step */
+	{158, "kset expected"}, /* icon95: a kset with another kind of value */
+	{201, "division by zero"}, {202, "remaindering by zero"}, {203, "integer overflow"},
+	{204, "real overflow, underflow, or division by zero"}, {205, "invalid value"},
+	{206, "negative first argument to real exponentiation"}, {207, "invalid field name"},
+	{208, "second and third arguments to map of unequal length"},
+	{209, "invalid second argument to open"}, {210, "non-ascending arguments to detab/entab"},
+	{211, "by value equal to zero"}, {212, "attempt to read file not open for reading"},
+	{213, "attempt to write file not open for writing"}, {214, "input/output error"},
+	{215, "attempt to refresh &main"}, {216, "external function not found"},
+	{220, "position not on a boundary"}, /* icon95: a step's */
+	{300, "interrupted"}, {301, "evaluation stack overflow"}, {302, "memory violation"},
+	{303, "inadequate space for evaluation stack"}, {304, "inadequate space in qualifier list"},
+	{305, "inadequate space for static allocation"}, {306, "inadequate space in string region"},
+	{307, "inadequate space in block region"}, {308, "system stack overflow in co-expression"},
+	{402, "program not compiled with debugging option"}, {500, "program malfunction"},
+	{600, "vidget usage error"},
+};
+
+const char *errtext(int num) {
+	for (size_t i = 0; i < sizeof errors / sizeof errors[0]; i++)
+		if (errors[i].num == num)
+			return errors[i].text;
+	return "";
+}
+
+static _Noreturn void raise_(int num, Value v, bool has, bool fatal) {
+	vm.rerrnum = num;
+	vm.rerrval = v;
+	vm.rerrhas = has;
+	vm.rerrfatal = fatal;
+	longjmp(vm.jmp, 1);
+}
+
+void runerr(int num) { raise_(num, NONE, false, false); }
+void runerrv(int num, Value v) { raise_(num, v, true, false); }
+void runerr_fatal(int num) { raise_(num, NONE, false, true); }
+
+void vm_exit(int code) {
+	if (vm.co)
+		termdump();
+	files_flush_all();
+	exit(code);
+}
+
+/* convert converts the error being raised to failure if &error allows,
+ * reporting whether it did; the running frame then continues at the
+ * failing instruction's failure label. */
+static bool convert(void) {
+	vm.errnum = vm.rerrnum;
+	vm.errval = vm.rerrhas ? vm.rerrval : NULLV;
+	vm.haveerrval = vm.rerrhas;
+	Frame *f = vm.cur;
+	if (vm.errorkw == 0 || !f || f->pc >= f->proc->ncode || vm.rerrfatal)
+		return false;
+	Instr *in = &f->proc->code[f->pc];
+	switch (in->op) {
+	case OpOper: case OpAssign: case OpActivate: case OpScanEnter:
+		break;
+	case OpCall: case OpResume:
+		f->temps[in->h] = NONE;
+		break;
+	default:
+		return false;
+	}
+	vm.errorkw--;
+	if (vm.haspartial) {
+		emit(vm.partialfile, vm.partial.b ? vm.partial.b : "", vm.partial.n, true);
+		vm.haspartial = false;
+	}
+	f->pc = in->l2;
+	return true;
+}
+
+static _Noreturn void report(void) {
+	flush_output();
+	Buf b = {0};
+	bufprintf(&b, "\nRun-time error %d\n", vm.rerrnum);
+	Frame *f = vm.cur;
+	if (f && f->pc < f->proc->ncode) {
+		size_t n;
+		const char *file = fileat(f->proc, f->pc, &n);
+		bufputs(&b, "File ");
+		bufadd(&b, file, n);
+		bufprintf(&b, "; Line %d\n", f->proc->code[f->pc].line);
+	}
+	bufputs(&b, errtext(vm.rerrnum));
+	bufputc(&b, '\n');
+	if (vm.rerrhas) {
+		bufputs(&b, "offending value: ");
+		outimage(&b, vm.rerrval, 0);
+		bufputc(&b, '\n');
+	}
+	traceback(&b);
+	vm.errfile->closed = false;
+	emit(vm.errfile, b.b, b.n, true);
+	if (vm.haspartial && vm.partialfile && vm.partialfile->w)
+		emit(vm.partialfile, vm.partial.b ? vm.partial.b : "", vm.partial.n, false);
+	vm_exit(1);
+}
+
+/* ---- Frames ---- */
+
+/* Frames that return or fail without ever having suspended are recycled
+ * at once (Gcon's design/design.md, "Frames"): nothing else can refer to them.
+ * Free frames are kept by their number of slots, linked through caller;
+ * a collection forgets them (the collector then frees them), so what
+ * the lists keep is bounded by what was allocated since the last. Up
+ * to 1024 slots: at 64, a procedure of a hundred temporaries (phwbi's
+ * join, called 732,000 times) made and zeroed a new frame each call,
+ * 1.5 GB in all, most of that program's collections. */
+enum { MaxRecycled = 1024 };
+extern int64_t stress; /* gc.c: ICON95VMSTRESS */
+static Frame *recycled[MaxRecycled];
+
+void frames_forget(void) { memset(recycled, 0, sizeof recycled); }
+
+/* recycle frees frame f, which has returned or failed, producing v,
+ * unless something may still refer to it: it has suspended, or v is a
+ * substring of one of its locals. */
+static void recycle(Frame *f, Value v) {
+	int slots = f->proc->nlocals + f->proc->ntemps;
+	if (f->suspended || slots >= MaxRecycled)
+		return;
+	if (VKIND(v) == KSubstr) {
+		Value r = ((Substr *)v.w.p)->v;
+		if (VKIND(r) == KRef && (Value *)r.w.p >= f->slots && (Value *)r.w.p < f->slots + slots)
+			return;
+	}
+	if (stress) {
+		/* Testing: poison it instead, so that any later use shows. */
+		memset(f->slots, 0xA5, (size_t)slots * sizeof(Value));
+		f->proc = NULL;
+		return;
+	}
+	f->caller = recycled[slots];
+	recycled[slots] = f;
+}
+
+/* allocframe makes a frame for a call of p, recycled where one is
+ * free: its locals &null, its temporaries empty. */
+static inline __attribute__((always_inline)) Frame *allocframe(Proc *p) {
+	int slots = p->nlocals + p->ntemps;
+	Frame *f;
+	if (slots < MaxRecycled && recycled[slots]) {
+		f = recycled[slots];
+		recycled[slots] = f->caller;
+	} else
+		f = gcalloc(sizeof *f + (size_t)slots * sizeof(Value), T_FRAME, true); /* zeros: temps NONE */
+	f->proc = p;
+	f->locals = f->slots;
+	f->temps = f->slots + p->nlocals;
+	f->pc = p->entry;
+	f->suspended = 0;
+	f->caller = NULL;
+	/* Loops, not memset: most frames have a few slots, and a call to
+	 * memset cost 8% of a call of an empty procedure. */
+	for (int i = 0; i < p->nlocals; i++)
+		f->locals[i] = NULLV;
+	/* A recycled frame's temporaries are left as its last activation
+	 * left them: storing NONE in each was a fifth of the cost of a call
+	 * of a small procedure. Every temporary is written before it is
+	 * read: a handle by its call before any resumption, a label by
+	 * setlabel before igoto, a scanning environment by scanenter, a
+	 * result before its use; error conversion writes NONE itself. A
+	 * stale value is a valid one (recycled frames never outlive a
+	 * collection: frames_forget), so the collector at worst keeps what
+	 * it refers to until it is overwritten; a stale generator handle is
+	 * a dead activation's, which newgen may reuse as OpCall's spare
+	 * (only for a generator of the same kind), as it reuses one within a
+	 * frame. A new frame comes zeroed, and zeros are NONE. */
+	return f;
+}
+
+static Frame *newframe(Proc *p, Value *args, int nargs) {
+	Frame *f = allocframe(p);
+	int k = p->nparams;
+	if (p->variadic) {
+		k--;
+		List *rest = newlist(0);
+		for (int i = k; i < nargs; i++)
+			list_append(rest, args[i]);
+		f->locals[k] = ptrval(KList, rest);
+	}
+	for (int i = 0; i < k && i < nargs; i++)
+		f->locals[i] = args[i];
+	return f;
+}
+
+Value get(Frame *f, Operand o) {
+	switch (o.kind) {
+	case TempOp: return f->temps[o.index];
+	case LocalOp: return f->locals[o.index];
+	case GlobalOp: return vm.globals[o.index];
+	case ConstOp: return vm.prog->consts[o.index];
+	}
+	abort();
+}
+
+Value ref(Frame *f, Operand o) {
+	switch (o.kind) {
+	case LocalOp: return ptrval(KRef, &f->locals[o.index]);
+	case GlobalOp: return ptrval(KRef, &vm.globals[o.index]);
+	}
+	return get(f, o);
+}
+
+static bool assignop(Frame *f, Operand o, Value v) {
+	switch (o.kind) {
+	case LocalOp:
+		f->locals[o.index] = v;
+		return true;
+	case GlobalOp:
+		vm.globals[o.index] = v;
+		return true;
+	case TempOp: {
+		bool isv;
+		bool ok = assignvar(f->temps[o.index], v, &isv);
+		if (isv)
+			return ok;
+	}
+	}
+	runerrv(111, deref(get(f, o)));
+}
+
+static bool isvarop(Frame *f, Operand o) {
+	switch (o.kind) {
+	case LocalOp: case GlobalOp: return true;
+	case TempOp: return isvar(f->temps[o.index]);
+	}
+	return false;
+}
+
+enum { ScratchRoom = 6 };
+
+static __attribute__((noinline)) void growscratch(int cap) {
+	vm.nscratch = cap > 16 ? cap * 2 : 32;
+	vm.scratch = xcalloc((size_t)vm.nscratch, sizeof(Value)); /* a root: zeroed */
+}
+
+/* scratchargs returns the dereferenced values of ops in the VM's scratch
+ * buffer, with room for adjustment's padding. Inlined into the calls,
+ * with an operand's kind indexing its base (get's switch was a quarter
+ * of a short builtin's call). */
+static inline __attribute__((always_inline)) Value *scratchargs(Frame *f, Operand *ops, int n, int need) {
+	int cap = (n > need ? n : need) + ScratchRoom;
+	if (vm.nscratch < cap)
+		growscratch(cap);
+	Value *const base[] = {[TempOp] = f->temps, [LocalOp] = f->locals,
+		[GlobalOp] = vm.globals, [ConstOp] = vm.prog->consts};
+	Value *s = vm.scratch;
+	for (int i = 0; i < n; i++)
+		s[i] = deref(base[ops[i].kind][ops[i].index]);
+	return s;
+}
+
+/* adjust fits the arguments of a call of builtin b to its parameters:
+ * missing ones are &null, extra ones dropped. The buffer has room. */
+static int adjust(Builtin *b, Value *args, int n) {
+	switch (b->adjmode) {
+	case AdjMin:
+		for (; n < b->adjn; n++)
+			args[n] = NULLV;
+		return n;
+	case AdjExact:
+		for (; n < b->adjn; n++)
+			args[n] = NULLV;
+		return b->adjn;
+	}
+	return n;
+}
+
+/* retderef: a local of the returning frame is dereferenced; other
+ * variables are produced as variables. */
+static Value retderef(Frame *f, Value v) {
+	if (VKIND(v) == KRef) {
+		Value *p = v.w.p;
+		if (p >= f->locals && p < f->locals + f->proc->nlocals)
+			return *p;
+	}
+	return v;
+}
+
+static int64_t framecost(Proc *p) { return 9 + p->nlocals; }
+
+/* deepen: f, called by caller, is as deep as its caller and its own
+ * frame's cost; deeper than the limit is a stack overflow (error 301,
+ * at the depth a count of the running co-expression's frames' costs
+ * reached it, as iconx's). Kept in each frame, not in a count every
+ * call and return changes: a return costs nothing, and calls wait on
+ * no shared counter, the chain of read-modify-writes deep recursion
+ * made of one. A resumed generator is deepened again by its resumer;
+ * a chain's root (main's, a co-expression's first) has depth 0. */
+static inline __attribute__((always_inline)) void deepen(Frame *f, Frame *caller) {
+	int64_t d = caller->depth + framecost(f->proc);
+	if (d > vm.stacklimit)
+		runerr_fatal(301);
+	f->depth = d;
+}
+
+/* ---- Co-expressions ---- */
+
+Coexp *newcoexp(Proc *p, int entry, Value *init) {
+	Coexp *c = gcnew(sizeof *c, T_COEXP);
+	c->serial = ++vm.serial_coexps;
+	c->proc = p;
+	c->entry = entry;
+	c->init = init;
+	return c;
+}
+
+static Frame *transfer(Coexp *c, Value v, bool ok) {
+	vm.co = c;
+	Frame *f;
+	switch (c->state) {
+	case CoNew: {
+		Proc *p = c->proc;
+		f = gcnew(sizeof *f + (size_t)(p->nlocals + p->ntemps) * sizeof(Value), T_FRAME);
+		f->proc = p;
+		f->locals = f->slots;
+		f->temps = f->slots + p->nlocals;
+		memcpy(f->locals, c->init, (size_t)p->nlocals * sizeof(Value));
+		memset(f->temps, 0, (size_t)p->ntemps * sizeof(Value));
+		f->pc = c->entry;
+		f->caller = NULL;
+		f->depth = 0; /* a root */
+		break;
+	}
+	case CoResult:
+		f = c->frame;
+		break;
+	case CoWaiting: {
+		f = c->frame;
+		Instr *in = &f->proc->code[f->pc];
+		if (ok) {
+			f->temps[in->dst.index] = v;
+			f->pc = in->l1;
+		} else
+			f->pc = in->l2;
+		break;
+	}
+	default:
+		abort();
+	}
+	c->state = CoRunning;
+	c->frame = NULL;
+	vm.cur = f;
+	return f;
+}
+
+static Frame *activate(Frame *f, Instr *in, Value target, Value v) {
+	if (VKIND(target) != KCoexp)
+		runerrv(118, target);
+	Coexp *c = target.w.p;
+	if (c->state == CoDone) {
+		f->pc = in->l2;
+		return f;
+	}
+	if (tracing())
+		traceco(f, f->pc, "activate", v, c);
+	Coexp *cur = vm.co;
+	cur->frame = f;
+	cur->state = CoWaiting;
+	c->activator = cur;
+	return transfer(c, v, true);
+}
+
+static Frame *coret(Frame *f, Value v, int resume) {
+	Coexp *c = vm.co;
+	if (tracing())
+		traceco(f, f->pc, "return", v, c->activator);
+	c->results++;
+	f->pc = resume;
+	c->frame = f;
+	c->state = CoResult;
+	return transfer(c->activator, v, true);
+}
+
+static Frame *cofail(void) {
+	Coexp *c = vm.co;
+	if (tracing())
+		traceco(vm.cur, vm.cur->pc, "fail", NONE, c->activator);
+	c->state = CoDone;
+	return transfer(c->activator, NONE, false);
+}
+
+/* ---- Generators in temporaries ---- */
+
+static bool gennext(Value h, Value *out) {
+	Gen *g = h.w.p;
+	if (!g) { /* a restoring builtin's handle: restore &pos and fail */
+		vm.pos = (int64_t)VN(h);
+		return false;
+	}
+	return g->next(g, out);
+}
+
+static void next(Frame *f, Instr *in, Value h) {
+	Value v;
+	if (gennext(h, &v)) {
+		f->temps[in->h] = h;
+		f->temps[in->dst.index] = v;
+		f->pc = in->l1;
+	} else {
+		f->temps[in->h] = NONE;
+		f->pc = in->l2;
+	}
+}
+
+/* ---- Fast paths ---- */
+
+/* operreal is operint's for reals, or a real and an integer: in doubles,
+ * as arith and numcompare (num.c) do. It reports false where they are
+ * to do it: real %, and a division by zero or an infinite result, the
+ * run-time error 204 theirs to report. (Out of line, it cost the reals
+ * a sixth and gained the integers nothing.) */
+static inline __attribute__((always_inline)) bool operreal(int op, Value xv, Value yv, Value *v, bool *ok) {
+	double x = VKIND(xv) == KReal ? xv.w.r : (double)xv.w.i;
+	double y = VKIND(yv) == KReal ? yv.w.r : (double)yv.w.i, r;
+	switch (op) {
+	case IntAdd: r = x + y; break;
+	case IntSub: r = x - y; break;
+	case IntMul: r = x * y; break;
+	case IntDiv:
+		if (y == 0)
+			return false;
+		r = x / y;
+		break;
+	case IntMod: return false;
+	case IntLT: *v = realval(y), *ok = x < y; return true;
+	case IntLE: *v = realval(y), *ok = x <= y; return true;
+	case IntGT: *v = realval(y), *ok = x > y; return true;
+	case IntGE: *v = realval(y), *ok = x >= y; return true;
+	case IntEQ: *v = realval(y), *ok = x == y; return true;
+	default: *v = realval(y), *ok = x != y; return true;
+	}
+	if (isinf(r) || isnan(r))
+		return false;
+	*v = realval(r), *ok = true;
+	return true;
+}
+
+static bool operint(Frame *f, Instr *in, Builtin *b) {
+	int op = b->intop;
+	Value v = NONE;
+	bool ok;
+	if (op >= OpSize) {
+		Value x = deref(get(f, in->args[0]));
+		Value y = in->nargs > 1 ? deref(get(f, in->args[1])) : NONE;
+		switch (op) {
+		case OpSize:
+			switch (VKIND(x)) {
+			case KString: v = intval((int64_t)VN(x)); break;
+			case KList: v = intval(((List *)x.w.p)->n); break;
+			case KTable: v = intval(((Table *)x.w.p)->m.live); break;
+			case KSet: v = intval(((Set *)x.w.p)->m.live); break;
+			case KRecord: v = intval(((Record *)x.w.p)->t->nfields); break;
+			case KCset: v = intval(cset_size(x.w.p)); break;
+			case KUset: v = intval(uset_size(x.w.p)); break;
+			default: return false;
+			}
+			ok = true;
+			break;
+		case OpPlus:
+			if (VKIND(x) != KInt && VKIND(x) != KReal)
+				return false;
+			v = x, ok = true;
+			break;
+		case OpNeg:
+			if (VKIND(x) == KInt && x.w.i != INT64_MIN)
+				v = intval(-x.w.i);
+			else if (VKIND(x) == KReal)
+				v = realval(-x.w.r);
+			else
+				return false;
+			ok = true;
+			break;
+		case OpIdent:
+			v = y, ok = identical(x, y);
+			break;
+		case OpIndex: { /* L[i], i an integer; the rest by o_index */
+			if (VKIND(x) != KList || VKIND(y) != KInt)
+				return false;
+			List *l = x.w.p;
+			int64_t i = y.w.i;
+			if (i <= 0)
+				i += l->n + 1;
+			ok = i >= 1 && i <= l->n;
+			if (ok)
+				v = idxval(KListElem, l, i - 1);
+			break;
+		}
+		case OpField: { /* r.f, r a record with f; the rest by fieldfn */
+			if (VKIND(x) != KRecord)
+				return false;
+			int i = fieldindex(b, ((Record *)x.w.p)->t);
+			if (i < 0)
+				return false;
+			v = idxval(KField, x.w.p, i), ok = true;
+			break;
+		}
+		default:
+			v = y, ok = !identical(x, y);
+		}
+	} else {
+		Value xv = deref(get(f, in->args[0])), yv = deref(get(f, in->args[1]));
+		int kx = VKIND(xv), ky = VKIND(yv);
+		if (kx != KInt || ky != KInt) { /* integers, the commonest, first */
+			if (!((kx == KReal || kx == KInt) && (ky == KReal || ky == KInt)))
+				return false;
+			if (!operreal(op, xv, yv, &v, &ok))
+				return false;
+			goto done;
+		}
+		int64_t x = xv.w.i, y = yv.w.i, r;
+		switch (op) {
+		case IntAdd:
+			if (!addint(x, y, &r))
+				return false;
+			v = intval(r), ok = true;
+			break;
+		case IntSub:
+			if (!subint(x, y, &r))
+				return false;
+			v = intval(r), ok = true;
+			break;
+		case IntMul:
+			if (!mulint(x, y, &r))
+				return false;
+			v = intval(r), ok = true;
+			break;
+		case IntDiv: /* truncated, as C's; by 0 (error 201) and the
+			      * one overflow left to intarith */
+			if (y == 0 || (x == INT64_MIN && y == -1))
+				return false;
+			v = intval(x / y), ok = true;
+			break;
+		case IntMod: /* the dividend's sign, as C's; x % -1 is 0 */
+			if (y == 0)
+				return false; /* run-time error 202 */
+			v = intval(y == -1 ? 0 : x % y), ok = true;
+			break;
+		case IntLT: v = yv, ok = x < y; break;
+		case IntLE: v = yv, ok = x <= y; break;
+		case IntGT: v = yv, ok = x > y; break;
+		case IntGE: v = yv, ok = x >= y; break;
+		case IntEQ: v = yv, ok = x == y; break;
+		default: v = yv, ok = x != y;
+		}
+	}
+done:
+	if (ok) {
+		f->temps[in->dst.index] = v;
+		f->pc = in->l1;
+	} else
+		f->pc = in->l2;
+	return true;
+}
+
+/* bitcall is operint's for iand, ior, ixor and ishift called with two
+ * small integers, whose result is one too: a shift out of 64 bits, as
+ * any other argument, is left to the function (num.c). */
+static inline __attribute__((always_inline)) bool bitcall(Frame *f, Instr *in, Builtin *b) {
+	Value xv = deref(get(f, in->args[0])), yv = deref(get(f, in->args[1]));
+	if (VKIND(xv) != KInt || VKIND(yv) != KInt)
+		return false;
+	int64_t x = xv.w.i, y = yv.w.i, r;
+	switch (b->intop) {
+	case FnAnd: r = x & y; break;
+	case FnOr: r = x | y; break;
+	case FnXor: r = x ^ y; break;
+	default:
+		if (y <= 0)
+			r = y <= -64 ? (x < 0 ? -1 : 0) : x >> -y;
+		else if (y < 63 && (r = (int64_t)((uint64_t)x << y)) >> y == x)
+			break;
+		else
+			return false;
+	}
+	f->temps[in->h] = NONE;
+	f->temps[in->dst.index] = intval(r);
+	f->pc = in->l1;
+	return true;
+}
+
+/* callable converts v, not a procedure, builtin or record constructor,
+ * to something a call can invoke with nargs arguments. */
+static Value callable(Value v, int nargs) {
+	int64_t i;
+	if (cvint(v, &i))
+		return intval(i);
+	String s;
+	if (cvstr(v, &s)) {
+		Value p = strproc(s, nargs);
+		if (VKIND(p) != KNone)
+			return p;
+	}
+	runerrv(106, v);
+}
+
+static Value *applyargs(Value x, int *n) {
+	if (VKIND(x) == KList) {
+		List *l = x.w.p;
+		Value *a = gcnew((size_t)(l->n + ScratchRoom + 8) * sizeof(Value), T_VALUES);
+		memcpy(a, list_at(l, 0), (size_t)l->n * sizeof(Value));
+		*n = (int)l->n;
+		return a;
+	}
+	if (VKIND(x) == KRecord) {
+		Record *r = x.w.p;
+		Value *a = gcnew((size_t)(r->t->nfields + ScratchRoom + 8) * sizeof(Value), T_VALUES);
+		memcpy(a, r->f, (size_t)r->t->nfields * sizeof(Value));
+		*n = r->t->nfields;
+		return a;
+	}
+	runerrv(126, x);
+}
+
+static char *fromstr(Frame *f) {
+	Buf b = {0};
+	calledfrom(&b, f);
+	return cstr(bufstring(&b));
+}
+
+/* ---- The loop ---- */
+
+/* SETSTEP sets the step of an operator or call: its `with`'s hidden local
+ * (compile.c, F_WITH), or &null, bytes (step.c), written only when it
+ * changes (most instructions have none). An integer operator's fast
+ * path, taken only without a step (it sizes strings by bytes), runs
+ * before it. */
+#define SETSTEP(f, in) \
+	do { \
+		if ((in)->step.kind) \
+			vm.step = (f)->locals[(in)->step.index]; \
+		else if (!ISNULL(vm.step)) \
+			vm.step = NULLV; \
+	} while (0)
+
+/* Dispatch: computed goto where the compiler has it (GCC, Clang), each
+ * handler jumping straight to the next; else a switch. NEXT is the safe
+ * point: a collection runs there, when one is due. */
+#if defined(__GNUC__) && !defined(ICON95VM_SWITCH)
+#define CASE(op) L_##op:
+#define DEFAULT L_bad: __attribute__((unused));
+#define NEXT                                         \
+	do {                                         \
+		if (gc_pending) {                    \
+			vm.cur = f;                  \
+			gc_collect();                \
+		}                                    \
+		in = &f->proc->code[f->pc];          \
+		goto *labels[in->op];                \
+	} while (0)
+#else
+#define CASE(op) case op:
+#define DEFAULT default:
+#define NEXT continue
+#endif
+
+static Frame *unfill(Frame *f, Value v);
+
+static void loop(Frame *f) {
+	vm.cur = f;
+	Instr *in;
+#if defined(__GNUC__) && !defined(ICON95VM_SWITCH)
+	static void *const labels[NumOps] = {
+		&&L_OpGoto, &&L_OpIGoto, &&L_OpSetLabel, &&L_OpMove, &&L_OpMoveVar,
+		&&L_OpAssign, &&L_OpOper, &&L_OpCall, &&L_OpResume, &&L_OpReturn,
+		&&L_OpFail, &&L_OpSuspend, &&L_OpOnce, &&L_OpIsNull, &&L_OpCreate,
+		&&L_OpActivate, &&L_OpCoRet, &&L_OpCoFail, &&L_OpScanEnter, &&L_OpScanSwap,
+	};
+	NEXT;
+	{
+		{
+#else
+	for (;;) {
+		if (gc_pending) {
+			vm.cur = f;
+			gc_collect();
+		}
+		in = &f->proc->code[f->pc];
+		switch (in->op) {
+#endif
+		CASE(OpGoto)
+			f->pc = in->l1;
+			NEXT;
+		CASE(OpIGoto)
+			f->pc = (int)f->temps[in->x.index].w.i;
+			NEXT;
+		CASE(OpSetLabel)
+			f->temps[in->dst.index] = intval(in->l1);
+			f->pc = in->l2; /* the next, past gotos (threadjumps) */
+			NEXT;
+		CASE(OpMove)
+			f->temps[in->dst.index] = deref(get(f, in->x));
+			f->pc = in->l1;
+			NEXT;
+		CASE(OpMoveVar)
+			f->temps[in->dst.index] = ref(f, in->x);
+			f->pc = in->l1;
+			NEXT;
+		CASE(OpAssign) {
+			Builtin *ab = in->fnp;
+			if (ab && ab->swap) {
+				if (!isvarop(f, in->dst))
+					runerrv(111, deref(get(f, in->dst)));
+				if (!isvarop(f, in->x))
+					runerrv(111, deref(get(f, in->x)));
+			}
+			if (in->nargs == 1) {
+				Value dv = ref(f, in->dst), ov = ref(f, in->args[0]);
+				if (VKIND(dv) == KSubstr && VKIND(ov) == KSubstr &&
+				    ((Substr *)dv.w.p)->v.h == ((Substr *)ov.w.p)->v.h &&
+				    ((Substr *)dv.w.p)->v.w.p == ((Substr *)ov.w.p)->v.w.p) {
+					Substr *d = dv.w.p, *o = ov.w.p;
+					int64_t k = d->n;
+					if (!assignop(f, in->dst, deref(get(f, in->x)))) {
+						f->pc = in->l2;
+						NEXT;
+					}
+					if (o->pos > d->pos)
+						o->pos += d->n - k;
+					f->pc = in->l1;
+					NEXT;
+				}
+			}
+			if (assignop(f, in->dst, deref(get(f, in->x))))
+				f->pc = in->l1;
+			else
+				f->pc = in->l2;
+			NEXT;
+		}
+		CASE(OpScanEnter)
+			scanenter(deref(get(f, in->x)), &f->temps[in->dst.index],
+				  in->step.kind ? f->locals[in->step.index] : NULLV);
+			f->pc = in->l1;
+			NEXT;
+		CASE(OpScanSwap)
+			scanswap(&f->temps[in->x.index]);
+			f->pc = in->l1;
+			NEXT;
+		CASE(OpIsNull)
+			f->pc = VKIND(deref(get(f, in->x))) == KNull ? in->l1 : in->l2;
+			NEXT;
+		CASE(OpOnce)
+			if (VKIND(vm.globals[in->x.index]) == KNull) {
+				vm.globals[in->x.index] = intval(1);
+				f->pc = in->l2;
+			} else
+				f->pc = in->l1;
+			NEXT;
+		CASE(OpOper) {
+			Builtin *b = in->fnp;
+			if (b->intop != IntNone && !in->step.kind && operint(f, in, b))
+				NEXT;
+			SETSTEP(f, in);
+			Value *args = scratchargs(f, in->args, in->nargs, 0);
+			if (b->reffirst)
+				args[0] = ref(f, in->args[0]);
+			Value v;
+			if (b->fn(b, args, in->nargs, &v)) {
+				f->temps[in->dst.index] = v;
+				f->pc = in->l1;
+			} else
+				f->pc = in->l2;
+			NEXT;
+		}
+		CASE(OpCall) {
+			SETSTEP(f, in);
+			Value fv = deref(get(f, in->x));
+			int n = in->nargs;
+			/* The common call, of a plain builtin (see setplain): what
+			 * the general case below does for it, without its tests. */
+			if (VKIND(fv) == KBuiltin && ((Builtin *)fv.w.p)->plain && in->fnp != &applyop) {
+				Builtin *b = fv.w.p;
+				if (b->intop >= FnAnd && n == 2 && bitcall(f, in, b))
+					NEXT;
+				Value *args = scratchargs(f, in->args, n, 0);
+				if (in->x.kind != ConstOp)
+					n = adjust(b, args, n);
+				f->temps[in->h] = NONE;
+				Value v;
+				if (b->fn(b, args, n, &v)) {
+					f->temps[in->dst.index] = v;
+					f->pc = in->l1;
+				} else
+					f->pc = in->l2;
+				NEXT;
+			}
+			/* And of a generating builtin (upto, find, ...): as below. */
+			if (VKIND(fv) == KBuiltin && ((Builtin *)fv.w.p)->plaingen && in->fnp != &applyop) {
+				Builtin *b = fv.w.p;
+				Value *args = scratchargs(f, in->args, n, 0);
+				if (in->x.kind != ConstOp)
+					n = adjust(b, args, n);
+				Value old = f->temps[in->h];
+				vm.spare = VKIND(old) == KGen ? old.w.p : NULL;
+				Gen *g = b->gen(b, args, n);
+				vm.spare = NULL;
+				next(f, in, ptrval(KGen, g));
+				NEXT;
+			}
+			/* And of a procedure, not variadic: its arguments are
+			 * dereferenced straight into its locals (extra ones, as
+			 * Icon has them, evaluated and dropped), not by way of the
+			 * scratch buffer, then the stack checked, as below. */
+			if (VKIND(fv) == KProc && !((Proc *)fv.w.p)->variadic && in->fnp != &applyop) {
+				Proc *p = fv.w.p;
+				Frame *nf = allocframe(p);
+				Value *const base[] = {[TempOp] = f->temps, [LocalOp] = f->locals,
+					[GlobalOp] = vm.globals, [ConstOp] = vm.prog->consts};
+				int k = p->nparams;
+				for (int i = 0; i < n; i++) {
+					Value v = deref(base[in->args[i].kind][in->args[i].index]);
+					if (i < k)
+						nf->locals[i] = v;
+				}
+				deepen(nf, f);
+				if (tracing())
+					tracecall(f, f->pc, p, nf->locals, p->nparams);
+				vm.level++;
+				nf->caller = f;
+				f = nf;
+				vm.cur = f;
+				NEXT;
+			}
+			/* The arguments are in the scratch buffer, which has room
+			 * for adjust's padding (no builtin takes more than six),
+			 * unless they come from p ! x. */
+			Value *args = scratchargs(f, in->args, n, 0);
+			bool apply = in->fnp == &applyop;
+			if (apply)
+				args = applyargs(args[0], &n);
+			switch (VKIND(fv)) {
+			case KProc: case KBuiltin: case KRecordType: case KInt:
+				break;
+			default:
+				fv = callable(fv, n);
+				if (VKIND(fv) == KBuiltin && ((Builtin *)fv.w.p)->noderef)
+					for (int i = 0; i < in->nargs; i++)
+						args[i] = ref(f, in->args[i]);
+			}
+			switch (VKIND(fv)) {
+			case KProc: {
+				Proc *p = fv.w.p;
+				Frame *nf = newframe(p, args, n);
+				deepen(nf, f);
+				if (tracing())
+					tracecall(f, f->pc, p, nf->locals, p->nparams);
+				vm.level++;
+				nf->caller = f;
+				f = nf;
+				vm.cur = f;
+				break;
+			}
+			case KBuiltin: {
+				Builtin *b = fv.w.p;
+				if (b->reffirst && n > 0 && !apply)
+					args[0] = ref(f, in->args[0]);
+				if (in->x.kind != ConstOp)
+					n = adjust(b, args, n);
+				if (b->restore) {
+					Value v;
+					int64_t old;
+					if (b->restore(b, args, n, &v, &old)) {
+						f->temps[in->dst.index] = v;
+						f->temps[in->h] = idxval(KGen, NULL, old);
+						f->pc = in->l1;
+					} else {
+						f->temps[in->h] = NONE;
+						f->pc = in->l2;
+					}
+				} else if (b->gen) {
+					Value old = f->temps[in->h];
+					vm.spare = VKIND(old) == KGen ? old.w.p : NULL;
+					Gen *g = b->gen(b, args, n);
+					vm.spare = NULL;
+					next(f, in, ptrval(KGen, g));
+				} else {
+					f->temps[in->h] = NONE;
+					Value v;
+					if (b->fn(b, args, n, &v)) {
+						f->temps[in->dst.index] = v;
+						f->pc = in->l1;
+					} else
+						f->pc = in->l2;
+				}
+				NEXT;
+			}
+			case KRecordType:
+				f->temps[in->h] = NONE;
+				f->temps[in->dst.index] = ptrval(KRecord, construct(fv.w.p, args, n));
+				f->pc = in->l1;
+				NEXT;
+			case KInt: {
+				f->temps[in->h] = NONE;
+				int64_t i = fv.w.i;
+				if (i >= 1 && i <= n) {
+					f->temps[in->dst.index] = args[i - 1];
+					f->pc = in->l1;
+				} else if (i < 0 && -i <= n) {
+					f->temps[in->dst.index] = args[n + i];
+					f->pc = in->l1;
+				} else
+					f->pc = in->l2;
+				NEXT;
+			}
+			default:
+				runerrv(106, fv);
+			}
+			NEXT;
+		}
+		CASE(OpResume) {
+			Value hv = f->temps[in->h];
+			/* i to j by k, resumed: stepped here, without the generator
+			 * protocol, when it has a next value (tonext otherwise, as
+			 * any generator, its state untouched here): every counting
+			 * loop's one instruction an iteration. */
+			if (VKIND(hv) == KGen && hv.w.p && ((Gen *)hv.w.p)->next == tonext) {
+				ToGen *g = hv.w.p;
+				int64_t k;
+				if (g->started && !__builtin_add_overflow(g->i, g->by, &k) &&
+				    (g->by > 0 ? k <= g->j : k >= g->j)) {
+					g->i = k;
+					f->temps[in->dst.index] = intval(k);
+					f->pc = in->l1;
+					NEXT;
+				}
+			}
+			switch (VKIND(hv)) {
+			case KNone:
+				f->pc = in->l2;
+				break;
+			case KFrame: {
+				Frame *h = hv.w.p;
+				deepen(h, f);
+				if (tracing()) {
+					Buf b = {0};
+					bufstr(&b, h->proc->name);
+					bufputs(&b, " resumed");
+					traceat(f, f->pc, b.b, b.n);
+				free(b.b);
+				}
+				vm.level++;
+				h->caller = f;
+				f = h;
+				vm.cur = f;
+				break;
+			}
+			case KGen:
+				next(f, in, hv);
+				NEXT;
+			default:
+				abort();
+			}
+			NEXT;
+		}
+		CASE(OpReturn) {
+			Value v = retderef(f, ref(f, in->x));
+			if (__builtin_expect(f->proc == vm.fillproc, 0)) { /* boundaries filled: run the asker again */
+				f = unfill(f, v);
+				NEXT;
+			}
+			vm.level--;
+			if (tracing()) {
+				Buf b = {0};
+				bufstr(&b, f->proc->name);
+				bufputs(&b, " returned ");
+				outimage(&b, v, 0);
+				traceat(f, f->pc, b.b, b.n);
+				free(b.b);
+			}
+			Frame *c = f->caller;
+			if (!c) {
+				if (vm.co != vm.main) {
+					f = cofail();
+					NEXT;
+				}
+				return;
+			}
+			Instr *ci = &c->proc->code[c->pc];
+			c->temps[ci->dst.index] = v;
+			c->temps[ci->h] = NONE;
+			c->pc = ci->l1;
+			recycle(f, v);
+			f = c;
+			vm.cur = f;
+			NEXT;
+		}
+		CASE(OpFail) {
+			if (__builtin_expect(f->proc == vm.fillproc, 0)) {
+				f = unfill(f, NONE);
+				NEXT;
+			}
+			vm.level--;
+			if (tracing()) {
+				Buf b = {0};
+				bufstr(&b, f->proc->name);
+				bufputs(&b, " failed");
+				traceat(f, f->pc, b.b, b.n);
+				free(b.b);
+			}
+			Frame *c = f->caller;
+			if (!c) {
+				if (vm.co != vm.main) {
+					f = cofail();
+					NEXT;
+				}
+				return;
+			}
+			Instr *ci = &c->proc->code[c->pc];
+			c->temps[ci->h] = NONE;
+			c->pc = ci->l2;
+			recycle(f, NONE);
+			f = c;
+			vm.cur = f;
+			NEXT;
+		}
+		CASE(OpSuspend) {
+			Value v = retderef(f, ref(f, in->x));
+			vm.level--;
+			if (tracing()) {
+				Buf b = {0};
+				bufstr(&b, f->proc->name);
+				bufputs(&b, " suspended ");
+				outimage(&b, v, 0);
+				traceat(f, f->pc, b.b, b.n);
+				free(b.b);
+			}
+			f->pc = in->l1;
+			f->suspended = 1;
+			Frame *c = f->caller;
+			if (!c) {
+				if (vm.co != vm.main) {
+					f = cofail();
+					NEXT;
+				}
+				return;
+			}
+			Instr *ci = &c->proc->code[c->pc];
+			c->temps[ci->dst.index] = v;
+			c->temps[ci->h] = ptrval(KFrame, f);
+			c->pc = ci->l1;
+			f->caller = NULL;
+			f = c;
+			vm.cur = f;
+			NEXT;
+		}
+		CASE(OpCreate) {
+			Value *init = gcnew((size_t)(f->proc->nlocals + 1) * sizeof(Value), T_VALUES);
+			memcpy(init, f->locals, (size_t)f->proc->nlocals * sizeof(Value));
+			Coexp *c = newcoexp(f->proc, in->l1, init);
+			c->from = fromstr(f);
+			f->temps[in->dst.index] = ptrval(KCoexp, c);
+			f->pc = in->l2;
+			NEXT;
+		}
+		CASE(OpActivate) {
+			Value v = in->nargs > 0 ? deref(get(f, in->args[0])) : NULLV;
+			f = activate(f, in, deref(get(f, in->x)), v);
+			NEXT;
+		}
+		CASE(OpCoRet)
+			f = coret(f, deref(get(f, in->x)), in->l1);
+			NEXT;
+		CASE(OpCoFail)
+			f = cofail();
+			NEXT;
+		DEFAULT
+			abort();
+		}
+	}
+}
+
+/* fillframe is a frame of icon95._stepfill(p, s) (step.c, step_bounds:
+ * a built-in under a user's step p wants s's boundaries), called by the
+ * frame whose instruction asked: once it returns, that instruction runs
+ * again (OpReturn). */
+static Frame *fillframe(void) {
+	Frame *c = vm.cur, *nf = allocframe(vm.fillproc);
+	nf->locals[0] = vm.needstep;
+	nf->locals[1] = vm.needstr;
+	vm.needstep = vm.needstr = NULLV;
+	deepen(nf, c);
+	vm.level++;
+	nf->caller = c;
+	vm.cur = nf;
+	return nf;
+}
+
+/* unfill leaves the fill frame f, which returned v (NONE if it failed),
+ * for its caller, installing the boundaries; the caller's instruction
+ * runs again, or raises error 205 for the step (step_install). */
+static Frame *unfill(Frame *f, Value v) {
+	Frame *c = f->caller;
+	Value step = f->locals[0], s = f->locals[1];
+	vm.level--;
+	recycle(f, NONE);
+	vm.cur = c;
+	step_install(step, s, VKIND(v) == KNone ? NULLV : v);
+	return c;
+}
+
+static void run(Frame *f) {
+	for (;;) {
+		int why = setjmp(vm.jmp);
+		if (why == 0) {
+			loop(f);
+			return;
+		}
+		if (why == 2) { /* boundaries to fill, in icon95 */
+			f = fillframe();
+			continue;
+		}
+		if (!convert())
+			report();
+		f = vm.cur;
+	}
+}
+
+/* ---- Linking and starting ---- */
+
+static Builtin *resolve(BuiltinRef *r) {
+	char *name = cstr(mkstr(r->name.s, (int64_t)r->name.n));
+	Builtin *b = NULL;
+	switch (r->kind) {
+	case BuiltinOp:
+		b = findop(name);
+		break;
+	case BuiltinFunction:
+		b = findfn(r->name.s, r->name.n);
+		break;
+	case BuiltinAsgn:
+		return asgnop(r->name);
+	case BuiltinApply:
+		return &applyop;
+	case BuiltinField:
+		return fieldop(r->name);
+	case BuiltinUnsupported:
+		/* A function icon95 lacks that icon95-vm has (loadfunc). */
+		if ((b = findfn(r->name.s, r->name.n)))
+			return b;
+		return unsupported(r->name);
+	}
+	if (!b) {
+		fprintf(stderr, "icon95-vm: %s %s is not implemented yet\n",
+			r->kind == BuiltinOp ? "operator" : "function", name);
+		exit(3);
+	}
+	return b;
+}
+
+static void linkvalue(Value *v) {
+	if (VKIND(*v) == KBuiltin)
+		*v = ptrval(KBuiltin, vm.builtins[VN(*v)]);
+}
+
+/* thread follows gotos from t to the first other instruction (or t,
+ * for a loop of gotos alone). */
+static int32_t thread(Proc *pr, int32_t t) {
+	int32_t u = t;
+	for (int i = 0; i < pr->ncode && pr->code[u].op == OpGoto; i++)
+		u = pr->code[u].l1;
+	return pr->code[u].op == OpGoto ? t : u;
+}
+
+/* threadjumps makes each jump to a goto a jump to where the gotos
+ * lead, and the procedure's entry the same, so that no goto the code
+ * generator leaves in a chain (a quarter of the instructions of a
+ * typical program, the first of every procedure) is dispatched. Only
+ * the labels each instruction jumps to are changed (dis.c's classes). */
+static void threadjumps(Proc *pr) {
+	for (int k = 0; k < pr->ncode; k++) {
+		Instr *in = &pr->code[k];
+		switch (in->op) {
+		case OpGoto: case OpSetLabel: case OpOnce: case OpSuspend: case OpCreate: case OpCoRet:
+			in->l1 = thread(pr, in->l1);
+			break;
+		case OpOper: case OpCall: case OpResume: case OpIsNull: case OpActivate: case OpAssign:
+			in->l1 = thread(pr, in->l1);
+			in->l2 = thread(pr, in->l2);
+			break;
+		}
+	}
+	/* An instruction that goes on to the next is given it, threaded,
+	 * in a label it does not otherwise use (l1, or l2 where l1 is its
+	 * label), so that a goto after it is not dispatched either. Its
+	 * handler goes there; the program's file is as icon95 wrote it. */
+	for (int k = 0; k + 1 < pr->ncode; k++) {
+		Instr *in = &pr->code[k];
+		switch (in->op) {
+		case OpMove: case OpMoveVar: case OpScanEnter: case OpScanSwap:
+			in->l1 = thread(pr, k + 1);
+			break;
+		case OpSetLabel: case OpOnce: case OpCreate:
+			in->l2 = thread(pr, k + 1);
+			break;
+		}
+	}
+	pr->entry = pr->ncode > 0 ? thread(pr, 0) : 0;
+}
+
+void link_program(Program *p) {
+	vm.prog = p;
+	vm.builtins = xmalloc((size_t)(p->nbuiltins + 1) * sizeof(Builtin *));
+	for (int i = 0; i < p->nbuiltins; i++)
+		vm.builtins[i] = resolve(&p->builtins[i]);
+	for (int i = 0; i < p->nprocs; i++) {
+		Proc *pr = &p->procs[i];
+		for (int k = 0; k < pr->ncode; k++)
+			pr->code[k].fnp = pr->code[k].fn >= 0 ? vm.builtins[pr->code[k].fn] : NULL;
+		threadjumps(pr);
+	}
+	for (int i = 0; i < p->nconsts; i++)
+		linkvalue(&p->consts[i]);
+	for (int i = 0; i < p->nglobals; i++)
+		linkvalue(&p->globals[i]);
+}
+
+int run_program(Program *p, const char *progname, int argc, char **argv) {
+	vm.subject = textc("");
+	vm.pos = 1;
+	vm.scanstep = NULLV;
+	vm.step = NULLV;
+	vm.progname = textc(progname);
+	vm.eventcode = vm.eventsource = vm.eventvalue = NULLV;
+	vm.errval = NULLV;
+	const char *mstk = getenv("MSTKSIZE");
+	vm.stacklimit = 500000;
+	if (mstk && atoll(mstk) > 1)
+		vm.stacklimit = atoll(mstk) / 2;
+	files_init();
+	vm.globals = xmalloc((size_t)(p->nglobals + 1) * sizeof(Value));
+	memcpy(vm.globals, p->globals, (size_t)p->nglobals * sizeof(Value));
+	if (setjmp(vm.jmp) != 0)
+		report();
+	if (p->main >= 0 && VKIND(vm.globals[p->main]) == KRecordType) {
+		/* iconx asks only that main be a procedure value (imain.r), and a
+		 * record constructor is one: `record main()` is a program, the
+		 * shortest (RosettaCode's "Empty program"), which makes the
+		 * record and ends; given fields, the first gets the arguments'
+		 * list, as a procedure's first parameter would. */
+		RecordType *rt = vm.globals[p->main].w.p;
+		Value ra[1];
+		int nr = 0;
+		if (rt->nfields > 0) {
+			List *l = newlist(0);
+			for (int i = 0; i < argc; i++)
+				list_append(l, strval(textc(argv[i])));
+			ra[0] = ptrval(KList, l);
+			nr = 1;
+		}
+		construct(rt, ra, nr);
+		vm_exit(0);
+	}
+	Proc *main = NULL;
+	if (p->main >= 0 && VKIND(vm.globals[p->main]) == KProc)
+		main = vm.globals[p->main].w.p;
+	if (!main)
+		runerr(117);
+	Value margs[1];
+	int nm = 0;
+	if (main->nparams > 0) {
+		List *l = newlist(0);
+		for (int i = 0; i < argc; i++)
+			list_append(l, strval(textc(argv[i])));
+		margs[0] = ptrval(KList, l);
+		nm = 1;
+	}
+	vm.serial_coexps = 1;
+	vm.main = gcnew(sizeof *vm.main, T_COEXP);
+	vm.main->serial = 1;
+	vm.main->proc = main;
+	vm.main->state = CoRunning;
+	vm.main->results = 1;
+	vm.main->activator = vm.main;
+	vm.main->from = "";
+	vm.co = vm.main;
+	const char *t = getenv("TRACE");
+	if (t && *t) {
+		char *end;
+		long long v = strtoll(t, &end, 10);
+		if (*end == 0)
+			vm.trace = v;
+	}
+	Frame *mf = newframe(main, margs, nm);
+	mf->depth = 0; /* a root */
+	if (tracing())
+		tracecall(NULL, 0, main, mf->locals, main->nparams);
+	vm.level = 1;
+	run(mf);
+	vm_exit(0);
+}
