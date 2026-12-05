@@ -256,7 +256,7 @@ Not in `icon95 help environment`, which is for users:
 
 | Variable | Read by | Effect |
 |---|---|---|
-| `ICON95VMSTRESS=n` | icon95-vm (`vm/src/gc.c`) | collect every n allocations, poisoning freed blocks |
+| `ICON95VMSTRESS=n` | icon95-vm (`vm/src/gc.c`) | collect every n allocations, poisoning freed blocks (`&collections` counts these collections too: `programs/keywords` then differs) |
 | `ICON95VMDEBUG=gc` | icon95-vm (`vm/src/gc.c`) | a line on standard error for each collection; freed blocks poisoned |
 | `ICONSDL_TEST_DUMP=dir` | the display servers (`graphics/raster/rcanvas.c`, `graphics/x11/xcanvas.c`, `graphics/cocoa/ccanvas.c`) | write each canvas to dir as a PPM when it is freed and at exit, for comparing runs |
 | `ICONSDL_TEST_EVENTS=script` | icon95-graphics (`graphics/src/plat.c`, `graphics/x11/xplat.c`, `graphics/cocoa/cplat.m`, `graphics/wayland/wplat.c`) | scripted keys, clicks and a close for the first window, for `vm/tests/window.sh` |

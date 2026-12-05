@@ -537,6 +537,7 @@ void gc_collect(void) {
 		trace(stack[--nstack]);
 	sweep();
 	ncollections++;
+	vm.collections[0]++; /* &collections: every collection, as iconx counts */
 	if (debug)
 		fprintf(stderr, "icon95-vm: collection %lld: %zu KB allocated since the last, %zu KB live, %d chunks\n",
 			(long long)ncollections, before / 1024, live / 1024, nchunks);

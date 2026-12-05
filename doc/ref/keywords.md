@@ -83,7 +83,7 @@ Output:
 
 &collections generates the total number of garbage collections followed by the numbers caused by allocation in the static, string, and block regions, respectively.
 
-**icon95:** icon95 has one heap, so the counts for the static, string and block regions are 0.
+**icon95:** icon95 has one heap: the total counts every collection, made by collect() or as memory fills, and the static, string and block counts the calls collect(1), collect(2) and collect(3).
 
 ```icon
 procedure main()
