@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.2
+
+No change to the extension. With icon95 v1.0.2, a release of fixes:
+`collect()` collects, vib's prototypes build, and the runtime is clean
+under glibc's sanitizers.
+
 ## 1.0.1
 
 No change to the extension. With icon95 v1.0.1, whose runtime drops
