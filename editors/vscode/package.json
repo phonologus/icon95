@@ -2,7 +2,7 @@
   "name": "icon95",
   "displayName": "Icon (icon95)",
   "description": "Icon as icon95 reads it: highlighting, diagnostics and vet warnings, hover documentation, go to definition, references, completion, rename and formatting (icon95 lsp).",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "publisher": "phonologus",
   "author": "Sean Jensen",
   "license": "MIT",
