@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.3
+
+No change to the extension. With icon95 v1.0.3, a release of one fix:
+`icall.h`'s `ArgExternal` compiles.
+
 ## 1.0.2
 
 No change to the extension. With icon95 v1.0.2, a release of fixes:
