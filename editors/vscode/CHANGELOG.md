@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.4
+
+No change to the extension. With icon95 v1.0.4, a release of one fix:
+icon95-vm builds without warnings under GCC 16 (`-Wclobbered`).
+
 ## 1.0.3
 
 No change to the extension. With icon95 v1.0.3, a release of one fix:
