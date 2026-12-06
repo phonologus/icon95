@@ -2,8 +2,11 @@
 
 `loadfunc(file, name)` loads a C function from a shared library and
 returns it as an Icon function, as in Icon 9.5. Functions are written
-to Icon 9.5's `icall.h`, which icon95-vm ships in `vm/include` unchanged,
-so existing code recompiles as it is. The IPL's C functions
+to Icon 9.5's `icall.h`, which icon95-vm ships in `vm/include`, so
+existing code recompiles as it is. The header is Icon 9.5's but for
+one fix: `ArgExternal` compares the block's `funcs` field, where Icon
+9.5's read `funclist`, which no block has, so no function using it
+compiled. The IPL's C functions
 (`lib/ipl/cfuncs`, 29 functions) are built by `build.sh` into the
 root's `lib/libcfunc.so`, and `link cfunc` declares them.
 

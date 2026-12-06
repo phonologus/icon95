@@ -2,7 +2,8 @@
 # Builds the IPL's C functions (ipl/cfuncs, from $ICONSRC, by default
 # ../icon beside this repository) against include/icall.h, as their
 # Makefile does, into a library and cfunc.icn, then runs tests/cfuncs.icn
-# on icon95-vm and compares its output with tests/cfuncs.std. With iconx
+# on icon95-vm and compares its output with tests/cfuncs.std (with
+# tests/argext.c, our own, which uses ArgExternal). With iconx
 # ($ICONBIN, else icon95's tools/iconx/build.sh) it also runs the same
 # program on iconx with the same library, and shows any difference.
 #
@@ -21,8 +22,8 @@ if [ -z "${ICON95:-}" ]; then
 	export ICON95ROOT="$src" # for the IPL (link io)
 fi
 CC=${CC:-cc}
-funcs="bitcount external files fpoll internal lgconv osf pack ppm process tconnect"
-cp "$icon"/ipl/cfuncs/*.c "$icon"/ipl/cfuncs/mkfunc.sh "$here/include/icall.h" \
+funcs="argext bitcount external files fpoll internal lgconv osf pack ppm process tconnect"
+cp "$icon"/ipl/cfuncs/*.c "$icon"/ipl/cfuncs/mkfunc.sh "$here/include/icall.h" "$here/tests/argext.c" \
 	"$here/tests/cfuncs.icn" "$tmp"
 cd "$tmp"
 for f in $funcs; do
@@ -43,8 +44,22 @@ else
 fi
 ICONBIN=${ICONBIN:-$(sh "${ICON95SRC:-$here/..}/tools/iconx/build.sh" 2>/dev/null || true)}
 if [ -x "${ICONBIN:-}/iconx" ]; then
-	cp "$icon/ipl/procs/io.icn" .
-	"$ICONBIN/icont" -s -c io.icn cfunc.icn
+	# io and the IPL files it links, in turn (random, strings, ...)
+	todo=io done=
+	while [ -n "$todo" ]; do
+		set -- $todo
+		f=$1
+		shift
+		todo="$*"
+		case " $done " in *" $f "*) continue ;; esac
+		done="$done $f"
+		cp "$icon/ipl/procs/$f.icn" .
+		todo="$todo $(sed -n 's/^ *link  *//p' $f.icn | tr ',' ' ')"
+	done
+	for f in $done; do
+		"$ICONBIN/icont" -s -c $f.icn
+	done
+	"$ICONBIN/icont" -s -c cfunc.icn
 	"$ICONBIN/icont" -s -o cfuncs-x cfuncs.icn
 	FPATH=$tmp "$ICONBIN/iconx" ./cfuncs-x >iconx.out 2>/dev/null || true
 	# Expected: iconx's default image of an external without data is

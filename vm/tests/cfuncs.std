@@ -9,6 +9,10 @@ copy xstr_2(33712:hello) same yes
 3 external_1(0) xreal_5(-1.0) xreal_3(2.5) xstr_2(33712:hello) xstr_4(05446:abc) 
 ident yes no
 table 12
+argext tagged 1
+error 132 external
+error 131 "s"
+error 131
 fpoll file
 function bitcount procedure args -1 3
 error 101 "x"
