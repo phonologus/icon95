@@ -43,8 +43,8 @@ a package and install it:
 ```sh
 cd editors/vscode
 npm install
-npm run package                     # writes icon95-1.0.2.vsix
-code --install-extension icon95-1.0.2.vsix
+npm run package                     # writes icon95-1.0.3.vsix
+code --install-extension icon95-1.0.3.vsix
 ```
 
 Formatting on save is on by default for Icon files. The settings
