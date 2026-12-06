@@ -1087,7 +1087,12 @@ static void loop(Frame *f) {
 	}
 }
 
-static void run(Frame *f) {
+/* run runs the program from frame f0, restarting the loop after each
+ * longjmp, a run-time error converted. The frame to run is volatile, as
+ * a local set after setjmp must be (GCC's -Wclobbered); it is read once
+ * per (re)start, not per instruction. */
+static void run(Frame *f0) {
+	Frame *volatile f = f0;
 	for (;;) {
 		int why = setjmp(vm.jmp);
 		if (why == 0) {
