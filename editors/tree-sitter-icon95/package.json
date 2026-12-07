@@ -1,6 +1,6 @@
 {
   "name": "tree-sitter-icon95",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Icon grammar for tree-sitter, as icon95 reads Icon",
   "license": "MIT",
   "repository": {
