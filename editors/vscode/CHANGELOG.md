@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.5
+
+No change to the extension. With icon95 v1.0.5, a release of fixes:
+memory a program gives up is freed (closed windows, with their
+clones, contexts and canvases; closed files' buffers).
+
 ## 1.0.4
 
 No change to the extension. With icon95 v1.0.4, a release of one fix:
