@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.6
+
+No change to the extension. With icon95 v1.0.6, a release of one fix:
+`{}` and `()` vanish where icont takes them for an omitted expression
+(`else {}`, `[{}]`, `f({})`, `{}(...)`).
+
 ## 1.0.5
 
 No change to the extension. With icon95 v1.0.5, a release of fixes:
