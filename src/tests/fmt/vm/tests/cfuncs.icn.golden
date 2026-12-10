@@ -24,6 +24,15 @@ procedure main()
    write("ident ", (x === x & "yes") | "no", " ", (x === extxmin() & "yes") | "no")
    T := table(); T[y] := 1; T[x] := 2; write("table ", T[y], T[x])
 
+   # ArgExternal: its own external, another's, a string
+   x := argextnew()
+   write("argext ", type(x), " ", argextcheck(x))
+   &error := -1
+   argextcheck(extxmin()) | write("error ", &errornumber, " ", type(&errorvalue))
+   argextcheck("s") | write("error ", &errornumber, " ", image(&errorvalue))
+   argextcheck() | write("error ", &errornumber)
+   &error := 0
+
    f := open("cfuncs.icn")
    # files: lent to C
    write("fpoll ", type(fpoll(f, 0)) | "timeout")
