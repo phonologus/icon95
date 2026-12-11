@@ -183,10 +183,19 @@ descriptor, `-fd N`, not `/dev/fd/N`, which Haiku lacks.
 Reported on Haiku (nightly, 2026-11) by Jason Martin, who also found
 SDL3 there needed its library directory given (`LDFLAGS`, `CFLAGS`);
 the `memfd_create`, `/dev/fd` and the X11 and Wayland servers'
-`-lnetwork` on Haiku in 2026-12. On Haiku the SDL server
-(`--withSDL`) gives Haiku's own windows, tab and borders; the Wayland
-one draws none where the compositor offers no xdg-decoration and
-libdecor is not found.
+`-lnetwork` on Haiku in 2026-12.
+
+**Haiku's display server is SDL's** (2026-12-11, reproduced in a Haiku
+nightly VM): `./build.sh` builds it there by default, and its windows
+are Haiku's own, tab and borders. Its `pl_display` answers yes on
+Haiku, as on macOS (asking for `$DISPLAY` made every window a hidden
+canvas). The Wayland server is not supported on Haiku: Haiku's Wayland
+(`wayland_server`) is in-process, and with it the server's windows
+have no border (no libdecor) and it crashes, at exit in
+`wl_display_disconnect`. Haiku's fonts are Noto and a few others, so
+the fontconfig lookup (`graphics/src/fontlinux.c`) maps the classic
+families of X and the Mac (Helvetica, Times, Courier, the Lucidas) to
+`sans`, `serif` and `typewriter` where the system lacks them.
 
 ## Editor support
 

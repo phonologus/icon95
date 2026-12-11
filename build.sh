@@ -19,8 +19,8 @@
 #   ./build.sh [--withCocoa] [--withWayland] [--withX11] [--withSDL]
 #
 # The display servers (Gcon's graphics/design/design.md, "Native display
-# servers"). With no flags, the platform's own: Cocoa on macOS, else
-# Wayland and X11, each where its libraries are found (Wayland first), else
+# servers"). With no flags, the platform's own: Cocoa on macOS, SDL on
+# Haiku, else Wayland and X11, each where its libraries are found (Wayland first), else
 # none: then programs cannot open windows (hidden canvases still work, by
 # the headless server). The flags name the servers to build instead, the
 # first being the one icon95-vm runs ($ICON95GRAPHICS names another at run
@@ -56,6 +56,10 @@ done
 if [ -z "$servers" ]; then
 	if sh graphics/cocoa/build.sh -check; then
 		servers=cocoa
+	elif [ "$(uname -s)" = Haiku ]; then
+		# Haiku's own windows are SDL's; its Wayland, in-process,
+		# gives windows no border and crashes (design/development.md)
+		if sh graphics/build.sh -check; then servers=sdl; fi
 	else
 		if sh graphics/wayland/build.sh -check; then servers=wayland; fi
 		if sh graphics/x11/build.sh -check; then servers="$servers x11"; fi
@@ -130,7 +134,7 @@ mv libexec/icon95-graphics-headless.new libexec/icon95-graphics-headless
 echo "built libexec/icon95-graphics-headless"
 if [ -z "$servers" ]; then
 	rm -f libexec/icon95-graphics	# not an earlier build's
-	echo "build.sh: no display server of this platform's (Cocoa is macOS's; Wayland and X11 need their libraries): programs"
+	echo "build.sh: no display server of this platform's (Cocoa is macOS's, SDL Haiku's; SDL, Wayland and X11 need their libraries): programs"
 	echo "build.sh: cannot open windows, and draw on hidden canvases with the headless server"
 	echo "build.sh: (./build.sh --withSDL builds the portable server)"
 fi
