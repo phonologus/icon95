@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.7
+
+No change to the extension. With icon95 v1.0.7, a release of fixes for
+Haiku: the Wayland display server needs no `memfd_create`, `icon95 run`
+of source needs no `/dev/fd`, and the X11 and Wayland servers link
+libnetwork there.
+
 ## 1.0.6
 
 No change to the extension. With icon95 v1.0.6, a release of one fix:
