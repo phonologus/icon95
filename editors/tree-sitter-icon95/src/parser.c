@@ -30279,7 +30279,7 @@ TS_PUBLIC const TSLanguage *tree_sitter_icon95(void) {
     .metadata = {
       .major_version = 1,
       .minor_version = 0,
-      .patch_version = 6,
+      .patch_version = 7,
     },
   };
   return &language;
