@@ -168,6 +168,8 @@ icon95-vm -dis program
 icon95-vm -version
 ```
 
+A program is a file, or `-fd N`: a descriptor open on one.
+
 `icon95 run` translates a source file, writes the encoding to a temporary
-file it deletes at once, and runs `icon95-vm -progname NAME /dev/fd/N`, so
+file it deletes at once, and runs `icon95-vm -progname NAME -fd N`, so
 that `&progname` is what the built program would be called.
