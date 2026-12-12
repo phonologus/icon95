@@ -177,6 +177,9 @@ else
 	echo "build.sh: doc/html not built: see the problems above (icon95 doc -check)" >&2
 fi
 
+# lib/ipl as tools/ipl/update.sh copied it, with only patch.sh's changes
+sh tools/ipl/check.sh || exit 1
+
 # The C functions of the IPL (lib/ipl/cfuncs), as Arizona builds them
 # into its bin, into lib/libcfunc.so, against icon95's icall.h; icon95-vm
 # puts the root's lib on FPATH, where the IPL's cfunc.icn finds it.

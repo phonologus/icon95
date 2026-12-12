@@ -75,7 +75,7 @@
 #			produces the results of concatenating the
 #   		   	sequences for e1, e2, ...
 #
-#   icon95jPDCO{e1,e2,...}
+#   GconjPDCO{e1,e2,...}
 #			models generalized conjunction: e1 & e2 & ...
 #
 #   The programmer-defined control operation above shows an interesting
@@ -527,17 +527,17 @@ procedure GaltPDCO(L)		#: PDCO to concatenate sequences
 
 end
 
-procedure icon95jPDCO(L)		#: PDCO for generalized conjunction
+procedure GconjPDCO(L)		#: PDCO for generalized conjunction
 
-   suspend icon95j_(L,1)
+   suspend Gconj_(L,1)
 
 end
 
-procedure icon95j_(L,i,v)
+procedure Gconj_(L,i,v)
 
    local e
    if e := L[i] then {
-      suspend v:= |@e & icon95j_(L,i + 1,v)
+      suspend v:= |@e & Gconj_(L,i + 1,v)
       L[i] := ^e
       }
    else suspend v

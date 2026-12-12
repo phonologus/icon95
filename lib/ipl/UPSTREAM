@@ -447,3 +447,4 @@ sha256 e2f731a405a617fdaa0d3d911a51125e6b88bee67503934211ce56a1ecca5ad7  cfuncs/
 patched gincl/keysyms.icn
 patched gprocs/vtext.icn
 patched gpacks/vib/vibdefn.icn
+patched cfuncs/fpoll.c
