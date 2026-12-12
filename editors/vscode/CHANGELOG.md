@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.8
+
+No change to the extension. With icon95 v1.0.8, a release of fixes
+found on Haiku: SDL's windows appear there, and `./build.sh` builds the
+SDL server by default; the classic font families fall back to `sans`,
+`serif` and `typewriter` where the system lacks them; drawing that no
+event wait follows is shown; a program's own resize, reported late by
+the window system, no longer cuts the canvas; the IPL's `fpoll`
+compiles on Haiku.
+
 ## 1.0.7
 
 No change to the extension. With icon95 v1.0.7, a release of fixes for
