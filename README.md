@@ -1,10 +1,14 @@
 # icon95
 
-> **This is Gcon's pure Icon edition:** Icon 9.5 exactly, with the pure Icon version
-> of Gcon's runtime, Gcon's display servers, and pure Icon versions of the
-> tools (documentation, language server, vetter).
-> It is finished, and gets bug fixes only;
-> Gcon itself, a language that grows from Icon, continues in [Gcon](https://github.com/phonologus/gcon)
+> **Retired (2026-12-12).** icon95's work is now done in
+> [Gcon](https://github.com/phonologus/gcon)'s own tree, from v0.14.0:
+> `./build.sh --gicon` builds **gicon**, an implementation of Icon 9.5
+> and nothing else, with the same runtime, display servers and tools
+> as icon95 and Icon's own help and documentation. One source, so Icon
+> 9.5 and Gcon are built, tested and fixed together. Gcon itself
+> builds and runs `.icn` files as Icon 9.5 exactly too, and its editor
+> extensions serve them as the language Icon. This repository is
+> archived and kept for reference; its last release is v1.0.8.
 
 icon95 is an implementation of the [Icon](https://www.cs.arizona.edu/icon/)
 programming language, version 9.5, written in C. It has a translator,
