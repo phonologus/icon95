@@ -32,8 +32,8 @@ The extension is not on the Marketplace. Build a package and install it:
 ```sh
 cd editors/vscode
 npm install
-npm run package                     # writes icon95-1.0.7.vsix
-code --install-extension icon95-1.0.7.vsix
+npm run package                     # writes icon95-1.0.8.vsix
+code --install-extension icon95-1.0.8.vsix
 ```
 
 ## Settings
