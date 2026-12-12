@@ -37,7 +37,7 @@
 #include <sys/types.h>
 #include <sys/time.h>
 
-#if defined(_MUSL)
+#if defined(_MUSL) || defined(__HAIKU__)	/* Haiku: icon95, its FILE hidden */
 # include <stdio_ext.h>
 #endif
 
@@ -68,13 +68,13 @@ int fpoll(int argc, descriptor *argv)	/*: await data from file */
 
    /* check for data already in buffer */
    /* there's no legal way to do this in C; we cheat */
-#if defined(__GLIBC__) || defined(__HAIKU__)		/* new GCC library */
+#if defined(__GLIBC__)					/* new GCC library */
    if (f->_IO_read_ptr < f->_IO_read_end)
       RetArg(1);
 #elif defined(_FSTDIO)					/* new BSD library */
    if (f->_r > 0)
       RetArg(1);
-#elif defined(_MUSL)					/* MUSL library */
+#elif defined(_MUSL) || defined(__HAIKU__)		/* MUSL library; Haiku */
    if (__freadahead(f))
       RetArg(1);
 #else							/* old AT&T library */

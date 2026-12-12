@@ -5,7 +5,10 @@ licence (see LICENSE).
 
 The Icon Program Library in lib/ipl is copied unmodified from the
 reference implementation of Icon (github.com/gtownsend/icon), which
-states that its material is in the public domain.
+states that its material is in the public domain, but for one change:
+lib/ipl/cfuncs/fpoll.c asks Haiku's C library for the input it has
+buffered by __freadahead (as it asks musl's), since Haiku's stdio.h
+no longer shows FILE's fields (2026-12-12, reported by Jason Martin).
 
 One exception, a precaution: lib/ipl/gprocs/cardbits.icn contains
 playing-card bitmaps taken from the "Spider" solitaire game, and that

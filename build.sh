@@ -183,8 +183,8 @@ fi
 cfuncs="bitcount external files fpoll internal lgconv osf pack ppm process tconnect"
 ctmp=$(mktemp -d)
 # a function that does not compile here is left out, and said so: fpoll
-# reads its FILE's buffer as each C library keeps it, and some have it
-# hidden (Haiku's now)
+# reads its FILE's buffer as each C library keeps it, and a library
+# it does not know leaves it out
 for f in $cfuncs; do
 	if ! ${CC:-cc} -O2 -fPIC -w ${CFLAGS:-} -Ivm/include -c -o "$ctmp/$f.o" lib/ipl/cfuncs/$f.c 2>"$ctmp/$f.err"; then
 		echo "build.sh: lib/ipl/cfuncs/$f.c does not compile here: left out of lib/libcfunc.so" >&2
